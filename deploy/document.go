@@ -6,6 +6,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -18,6 +19,10 @@ const (
 	SizingFixed = "fixed"
 	SizingAuto  = "auto"
 
+	OverlapSkip    = "skip"
+	OverlapAllow   = "allow"
+	OverlapReplace = "replace"
+
 	maxEnvironmentNameLen = 64
 	maxDocumentBytes      = 64 * 1024
 )
@@ -25,6 +30,8 @@ const (
 var ErrInvalidDocument = errors.New("invalid deploy document")
 
 var knownAdapters = []string{"web", "slack", "mesh"}
+
+var overlapPolicies = []string{OverlapSkip, OverlapAllow, OverlapReplace}
 
 type Document struct {
 	Spec         string
@@ -38,9 +45,19 @@ type Environment struct {
 	Public     *Public
 	Variables  map[string]Variable
 	Models     map[string]string
-	Schedules  map[string]string
-	Knowledge  map[string]string
-	Resources  *Resources
+	// Schedules is the deprecated form of Jobs' Schedule.
+	Schedules map[string]string
+	Jobs      map[string]Job
+	Knowledge map[string]string
+	Resources *Resources
+}
+
+// Job configures the runs of one scheduled ingestion job. An empty field keeps
+// the deployment's current value.
+type Job struct {
+	Schedule string
+	Overlap  string
+	Timeout  string
 }
 
 type Public struct {
@@ -92,8 +109,15 @@ type rawEnvironment struct {
 	Variables  map[string]Variable `yaml:"variables"`
 	Models     map[string]string   `yaml:"models"`
 	Schedules  map[string]string   `yaml:"schedules"`
+	Jobs       map[string]rawJob   `yaml:"jobs"`
 	Knowledge  map[string]string   `yaml:"knowledge"`
 	Resources  *rawResources       `yaml:"resources"`
+}
+
+type rawJob struct {
+	Schedule string `yaml:"schedule"`
+	Overlap  string `yaml:"overlap"`
+	Timeout  string `yaml:"timeout"`
 }
 
 type rawPublic struct {
@@ -218,6 +242,10 @@ func normalizeEnvironment(r rawEnvironment) (Environment, error) {
 			return Environment{}, fmt.Errorf("variables: %s has no value", name)
 		}
 	}
+	jobs, err := normalizeJobs(r.Jobs, r.Schedules)
+	if err != nil {
+		return Environment{}, fmt.Errorf("jobs: %w", err)
+	}
 
 	env := Environment{
 		Branch:     r.Branch,
@@ -226,6 +254,7 @@ func normalizeEnvironment(r rawEnvironment) (Environment, error) {
 		Variables:  r.Variables,
 		Models:     r.Models,
 		Schedules:  r.Schedules,
+		Jobs:       jobs,
 		Knowledge:  r.Knowledge,
 	}
 	if r.Public != nil {
@@ -325,6 +354,49 @@ func normalizeBound(label string, r *rawSize) (*Size, error) {
 		return nil, fmt.Errorf("%s sets neither cpu nor memory", label)
 	}
 	return &b, nil
+}
+
+func normalizeJobs(in map[string]rawJob, schedules map[string]string) (map[string]Job, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]Job, len(in))
+	for name, r := range in {
+		job := Job{
+			Schedule: strings.TrimSpace(r.Schedule),
+			Overlap:  strings.TrimSpace(r.Overlap),
+			Timeout:  strings.TrimSpace(r.Timeout),
+		}
+		if job == (Job{}) {
+			return nil, fmt.Errorf("%s sets none of schedule, overlap, or timeout", name)
+		}
+		if _, ok := schedules[name]; ok && job.Schedule != "" {
+			return nil, fmt.Errorf("%s: schedule is also set in schedules, set it in one place", name)
+		}
+		if job.Overlap != "" && !slices.Contains(overlapPolicies, job.Overlap) {
+			return nil, fmt.Errorf("%s: overlap is %q, expected one of %s", name, job.Overlap, strings.Join(overlapPolicies, ", "))
+		}
+		if job.Timeout != "" {
+			if _, err := ParseTimeout(job.Timeout); err != nil {
+				return nil, fmt.Errorf("%s: %w", name, err)
+			}
+		}
+		out[name] = job
+	}
+	return out, nil
+}
+
+// ParseTimeout parses a job run timeout such as "90m" or "6h". It
+// must be a positive whole number of seconds.
+func ParseTimeout(s string) (time.Duration, error) {
+	d, err := time.ParseDuration(strings.TrimSpace(s))
+	if err != nil {
+		return 0, fmt.Errorf("timeout %q is not a duration such as 90m or 6h", s)
+	}
+	if d < time.Second || d%time.Second != 0 {
+		return 0, fmt.Errorf("timeout %q must be a positive whole number of seconds", s)
+	}
+	return d, nil
 }
 
 func invalidDocument(format string, args ...any) error {

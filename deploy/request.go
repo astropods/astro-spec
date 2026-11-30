@@ -9,6 +9,7 @@ type TemplateRequest struct {
 	Variables    map[string]VariableInput `json:"variables,omitempty"`
 	Models       map[string]string        `json:"models,omitempty"`
 	Schedules    map[string]string        `json:"schedules,omitempty"`
+	Jobs         map[string]JobInput      `json:"jobs,omitempty"`
 	Bindings     *Bindings                `json:"bindings,omitempty"`
 	Provisioning *Provisioning            `json:"provisioning,omitempty"`
 }
@@ -27,6 +28,12 @@ type InterfacesAuth struct {
 
 type PublicFlag struct {
 	Public bool `json:"public"`
+}
+
+type JobInput struct {
+	Schedule string `json:"schedule,omitempty"`
+	Overlap  string `json:"overlap,omitempty"`
+	Timeout  string `json:"timeout,omitempty"`
 }
 
 type VariableInput struct {
@@ -89,6 +96,12 @@ func (e Environment) TemplateRequest() TemplateRequest {
 		req.Variables = make(map[string]VariableInput, len(e.Variables))
 		for name, v := range e.Variables {
 			req.Variables[name] = VariableInput(v)
+		}
+	}
+	if len(e.Jobs) > 0 {
+		req.Jobs = make(map[string]JobInput, len(e.Jobs))
+		for name, job := range e.Jobs {
+			req.Jobs[name] = JobInput(job)
 		}
 	}
 	if len(e.Knowledge) > 0 {
