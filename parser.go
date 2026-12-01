@@ -116,7 +116,7 @@ func ParseSpecBytes(data []byte) (*AstroSpec, error) {
 			return nil, err
 		}
 	}
-	if err := ValidateAbilities(spec.Agent.Abilities); err != nil {
+	if err := ValidateChannels(spec.Agent.Channels); err != nil {
 		return nil, err
 	}
 	if err := ValidatePorts(spec.Agent); err != nil {
@@ -277,28 +277,28 @@ func ParseSpecBytes(data []byte) (*AstroSpec, error) {
 	return &spec, nil
 }
 
-var validAbilityName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+var validChannelName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 
-// ReservedAbilityPrefix starts the ability every agent gets from its name.
-const ReservedAbilityPrefix = "agent."
+// ReservedChannelPrefix starts the channel every agent gets from its name.
+const ReservedChannelPrefix = "agent."
 
-const maxAbilityDescriptionLength = 500
+const maxChannelDescriptionLength = 500
 
-// ValidateAbilities applies the agent.abilities rules ParseSpec enforces, for a spec
+// ValidateChannels applies the agent.channels rules ParseSpec enforces, for a spec
 // that arrives already decoded.
-func ValidateAbilities(abilities []Ability) error {
-	seen := make(map[string]bool, len(abilities))
-	for i, s := range abilities {
-		path := fmt.Sprintf("agent.abilities[%d]", i)
+func ValidateChannels(channels []Channel) error {
+	seen := make(map[string]bool, len(channels))
+	for i, s := range channels {
+		path := fmt.Sprintf("agent.channels[%d]", i)
 		switch {
-		case !validAbilityName.MatchString(s.Name):
+		case !validChannelName.MatchString(s.Name):
 			return fmt.Errorf("%s.name: %q must be lowercase letters, digits, dots, dashes and underscores, starting with a letter or digit, at most 128 characters", path, s.Name)
-		case strings.HasPrefix(s.Name, ReservedAbilityPrefix):
-			return fmt.Errorf("%s.name: %q uses the reserved prefix %q; every agent already has %s<name>", path, s.Name, ReservedAbilityPrefix, ReservedAbilityPrefix)
+		case strings.HasPrefix(s.Name, ReservedChannelPrefix):
+			return fmt.Errorf("%s.name: %q uses the reserved prefix %q; every agent already has %s<name>", path, s.Name, ReservedChannelPrefix, ReservedChannelPrefix)
 		case seen[s.Name]:
 			return fmt.Errorf("%s.name: %q is listed twice", path, s.Name)
-		case len([]rune(s.Description)) > maxAbilityDescriptionLength:
-			return fmt.Errorf("%s.description: must be at most %d characters", path, maxAbilityDescriptionLength)
+		case len([]rune(s.Description)) > maxChannelDescriptionLength:
+			return fmt.Errorf("%s.description: must be at most %d characters", path, maxChannelDescriptionLength)
 		}
 		seen[s.Name] = true
 	}

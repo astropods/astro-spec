@@ -238,7 +238,7 @@
           "type": "array",
           "description": "User-supplied inputs injected into the agent container"
         },
-        "abilities": {
+        "channels": {
           "items": {
             "properties": {
               "name": {
@@ -248,7 +248,7 @@
               },
               "description": {
                 "type": "string",
-                "description": "What the agent does with a task for this ability"
+                "description": "What the agent does with a task for this channel"
               }
             },
             "additionalProperties": false,
