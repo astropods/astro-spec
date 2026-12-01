@@ -45,7 +45,8 @@ type Environment struct {
 	Public     *Public
 	Variables  map[string]Variable
 	Models     map[string]string
-	// Schedules is the deprecated form of Jobs' Schedule.
+	// Schedules is the deprecated form of Jobs; an environment sets one or the
+	// other.
 	Schedules map[string]string
 	Jobs      map[string]Job
 	Knowledge map[string]string
@@ -242,7 +243,10 @@ func normalizeEnvironment(r rawEnvironment) (Environment, error) {
 			return Environment{}, fmt.Errorf("variables: %s has no value", name)
 		}
 	}
-	jobs, err := normalizeJobs(r.Jobs, r.Schedules)
+	if len(r.Schedules) > 0 && len(r.Jobs) > 0 {
+		return Environment{}, errors.New("set schedules or jobs, not both; jobs replaces schedules")
+	}
+	jobs, err := normalizeJobs(r.Jobs)
 	if err != nil {
 		return Environment{}, fmt.Errorf("jobs: %w", err)
 	}
@@ -356,7 +360,7 @@ func normalizeBound(label string, r *rawSize) (*Size, error) {
 	return &b, nil
 }
 
-func normalizeJobs(in map[string]rawJob, schedules map[string]string) (map[string]Job, error) {
+func normalizeJobs(in map[string]rawJob) (map[string]Job, error) {
 	if len(in) == 0 {
 		return nil, nil
 	}
@@ -369,9 +373,6 @@ func normalizeJobs(in map[string]rawJob, schedules map[string]string) (map[strin
 		}
 		if job == (Job{}) {
 			return nil, fmt.Errorf("%s sets none of schedule, overlap, or timeout", name)
-		}
-		if _, ok := schedules[name]; ok && job.Schedule != "" {
-			return nil, fmt.Errorf("%s: schedule is also set in schedules, set it in one place", name)
 		}
 		if job.Overlap != "" && !slices.Contains(overlapPolicies, job.Overlap) {
 			return nil, fmt.Errorf("%s: overlap is %q, expected one of %s", name, job.Overlap, strings.Join(overlapPolicies, ", "))
