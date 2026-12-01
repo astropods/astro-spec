@@ -161,7 +161,8 @@ for _, name := range doc.Names() {
 `Parse` checks structure offline. It doesn't check that clusters, variables,
 models, or knowledge stores exist.
 
-Every `resources` entry names its `sizing`. A `fixed` entry sets `cpu`,
+A `resources` entry names its `sizing`, unless it sets only `storage`. A
+`fixed` entry sets `cpu`,
 `memory`, or both. An `auto` entry may set `min` and `max` bounds, each with
 the same `cpu` and `memory` keys:
 
@@ -182,6 +183,18 @@ cluster. It accepts the setting only on a new deployment:
 resources:
   knowledge:
     memory: { sizing: fixed, cpu: 500m, memory: 1Gi, high_availability: true }
+```
+
+The agent and a knowledge entry may set `storage.size`, the size of the
+component's volume. An entry with only `storage` keeps its current sizing. astro-server
+accepts `disk` only on a persistent knowledge entry, and refuses a size
+smaller than the deployed one:
+
+```yaml
+resources:
+  agent: { storage: { size: 20Gi } }
+  knowledge:
+    docs: { sizing: auto, storage: { size: 50Gi } }
 ```
 
 ## JSON Schema

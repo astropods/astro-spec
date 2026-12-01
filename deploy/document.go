@@ -81,7 +81,8 @@ type Resources struct {
 }
 
 // Compute sizes a component. The embedded Size applies when Sizing is
-// SizingFixed, and Min and Max apply when it is SizingAuto.
+// SizingFixed, and Min and Max apply when it is SizingAuto. An empty Sizing
+// keeps the component's current sizing and sets only Storage.
 type Compute struct {
 	Sizing string
 	Size
@@ -90,6 +91,13 @@ type Compute struct {
 	// HighAvailability runs a persistent postgres knowledge entry as a
 	// 3-instance database cluster. Only knowledge entries accept it.
 	HighAvailability *bool
+	// Storage sizes the component's volume. Only the agent and knowledge
+	// entries accept it.
+	Storage *Storage
+}
+
+type Storage struct {
+	Size string
 }
 
 type Size struct {
@@ -137,9 +145,14 @@ type rawResources struct {
 type rawCompute struct {
 	Sizing           string `yaml:"sizing"`
 	rawSize          `yaml:",inline"`
-	Min              *rawSize `yaml:"min"`
-	Max              *rawSize `yaml:"max"`
-	HighAvailability *bool    `yaml:"high_availability"`
+	Min              *rawSize    `yaml:"min"`
+	Max              *rawSize    `yaml:"max"`
+	HighAvailability *bool       `yaml:"high_availability"`
+	Storage          *rawStorage `yaml:"storage"`
+}
+
+type rawStorage struct {
+	Size string `yaml:"size"`
 }
 
 type rawSize struct {
@@ -277,22 +290,22 @@ func normalizeEnvironment(r rawEnvironment) (Environment, error) {
 func normalizeResources(r rawResources) (*Resources, error) {
 	res := &Resources{}
 	if r.Agent != nil {
-		c, err := normalizeCompute("agent", *r.Agent, false)
+		c, err := normalizeCompute("agent", *r.Agent, computeOptions{storage: true})
 		if err != nil {
 			return nil, err
 		}
 		res.Agent = &c
 	}
 	groups := []struct {
-		label   string
-		in      map[string]rawCompute
-		out     *map[string]Compute
-		allowHA bool
+		label string
+		in    map[string]rawCompute
+		out   *map[string]Compute
+		opts  computeOptions
 	}{
-		{"models", r.Models, &res.Models, false},
-		{"knowledge", r.Knowledge, &res.Knowledge, true},
-		{"integrations", r.Integrations, &res.Integrations, false},
-		{"ingestion", r.Ingestion, &res.Ingestion, false},
+		{"models", r.Models, &res.Models, computeOptions{}},
+		{"knowledge", r.Knowledge, &res.Knowledge, computeOptions{ha: true, storage: true}},
+		{"integrations", r.Integrations, &res.Integrations, computeOptions{}},
+		{"ingestion", r.Ingestion, &res.Ingestion, computeOptions{}},
 	}
 	for _, g := range groups {
 		if len(g.in) == 0 {
@@ -300,7 +313,7 @@ func normalizeResources(r rawResources) (*Resources, error) {
 		}
 		*g.out = make(map[string]Compute, len(g.in))
 		for name, rc := range g.in {
-			c, err := normalizeCompute(g.label+"."+name, rc, g.allowHA)
+			c, err := normalizeCompute(g.label+"."+name, rc, g.opts)
 			if err != nil {
 				return nil, err
 			}
@@ -310,9 +323,28 @@ func normalizeResources(r rawResources) (*Resources, error) {
 	return res, nil
 }
 
-func normalizeCompute(label string, r rawCompute, allowHA bool) (Compute, error) {
-	c := Compute{Sizing: strings.TrimSpace(r.Sizing), Size: normalizeSize(r.rawSize), HighAvailability: r.HighAvailability}
-	if r.HighAvailability != nil && !allowHA {
+type computeOptions struct {
+	ha      bool
+	storage bool
+}
+
+func normalizeCompute(label string, r rawCompute, opts computeOptions) (Compute, error) {
+	c := Compute{
+		Sizing:           strings.TrimSpace(r.Sizing),
+		Size:             normalizeSize(r.rawSize),
+		HighAvailability: r.HighAvailability,
+	}
+	if r.Storage != nil {
+		if !opts.storage {
+			return Compute{}, fmt.Errorf("%s: storage is available only for the agent and knowledge entries", label)
+		}
+		size := strings.TrimSpace(r.Storage.Size)
+		if size == "" {
+			return Compute{}, fmt.Errorf("%s: storage needs a size", label)
+		}
+		c.Storage = &Storage{Size: size}
+	}
+	if r.HighAvailability != nil && !opts.ha {
 		return Compute{}, fmt.Errorf("%s: high_availability is available only for a knowledge entry", label)
 	}
 	if r.HighAvailability != nil && *r.HighAvailability && c.Sizing == SizingAuto {
@@ -338,7 +370,9 @@ func normalizeCompute(label string, r rawCompute, allowHA bool) (Compute, error)
 			return Compute{}, err
 		}
 	case "":
-		return Compute{}, fmt.Errorf("%s: sizing is required, set %s or %s", label, SizingFixed, SizingAuto)
+		if c.Storage == nil || c.CPU != "" || c.Memory != "" || r.Min != nil || r.Max != nil || r.HighAvailability != nil {
+			return Compute{}, fmt.Errorf("%s: sizing is required, set %s or %s", label, SizingFixed, SizingAuto)
+		}
 	default:
 		return Compute{}, fmt.Errorf("%s: sizing must be %s or %s, got %q", label, SizingFixed, SizingAuto, c.Sizing)
 	}
