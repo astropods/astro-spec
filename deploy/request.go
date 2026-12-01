@@ -4,14 +4,14 @@ package deploy
 // body that an environment sets. The caller adds the build, the deployment,
 // and the target account.
 type TemplateRequest struct {
-	ClusterID    string                   `json:"cluster_id,omitempty"`
-	Interfaces   *TemplateInterfaces      `json:"interfaces,omitempty"`
-	Variables    map[string]VariableInput `json:"variables,omitempty"`
-	Models       map[string]string        `json:"models,omitempty"`
-	Schedules    map[string]string        `json:"schedules,omitempty"`
-	Jobs         map[string]JobInput      `json:"jobs,omitempty"`
-	Bindings     *Bindings                `json:"bindings,omitempty"`
-	Provisioning *Provisioning            `json:"provisioning,omitempty"`
+	ClusterID    string                    `json:"cluster_id,omitempty"`
+	Interfaces   *TemplateInterfaces       `json:"interfaces,omitempty"`
+	Variables    map[string]VariableInput  `json:"variables,omitempty"`
+	Models       map[string]string         `json:"models,omitempty"`
+	Schedules    map[string]string         `json:"schedules,omitempty"`
+	Ingestion    map[string]IngestionInput `json:"ingestion,omitempty"`
+	Bindings     *Bindings                 `json:"bindings,omitempty"`
+	Provisioning *Provisioning             `json:"provisioning,omitempty"`
 }
 
 // TemplateInterfaces replaces the deployment's adapters with Adapters, so it
@@ -30,7 +30,7 @@ type PublicFlag struct {
 	Public bool `json:"public"`
 }
 
-type JobInput struct {
+type IngestionInput struct {
 	Schedule string `json:"schedule,omitempty"`
 	Overlap  string `json:"overlap,omitempty"`
 	Timeout  string `json:"timeout,omitempty"`
@@ -98,10 +98,10 @@ func (e Environment) TemplateRequest() TemplateRequest {
 			req.Variables[name] = VariableInput(v)
 		}
 	}
-	if len(e.Jobs) > 0 {
-		req.Jobs = make(map[string]JobInput, len(e.Jobs))
-		for name, job := range e.Jobs {
-			req.Jobs[name] = JobInput(job)
+	if len(e.Ingestion) > 0 {
+		req.Ingestion = make(map[string]IngestionInput, len(e.Ingestion))
+		for name, ing := range e.Ingestion {
+			req.Ingestion[name] = IngestionInput(ing)
 		}
 	}
 	if len(e.Knowledge) > 0 {

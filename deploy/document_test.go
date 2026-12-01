@@ -22,7 +22,7 @@ environments:
       PORT: 8080
       OPENAI_API_KEY: { ref: OPENAI_API_KEY }
     models: { default: claude-sonnet-5-5 }
-    jobs:
+    ingestion:
       nightly-sync: { schedule: "0 3 * * *", overlap: replace, timeout: 90m }
       discussion-sweep: { schedule: "*/15 * * * *" }
     knowledge: { docs: kb_docs_prod }
@@ -47,7 +47,7 @@ func TestParseMapsEachEnvironmentOntoATemplateRequest(t *testing.T) {
 	}
 
 	cases := map[string]string{
-		"production": `{"cluster_id":"us-east-1","interfaces":{"adapters":["web","slack"],"auth":{"web":{"public":false},"custom":{"public":true}}},"variables":{"LOG_LEVEL":{"value":"info"},"OPENAI_API_KEY":{"ref":"OPENAI_API_KEY"},"PORT":{"value":"8080"}},"models":{"default":"claude-sonnet-5-5"},"jobs":{"discussion-sweep":{"schedule":"*/15 * * * *"},"nightly-sync":{"schedule":"0 3 * * *","overlap":"replace","timeout":"90m"}},"bindings":{"knowledge":{"docs":"kb_docs_prod"}},"provisioning":{"agent":{"compute":{"cpu":"1","memory":"2Gi"},"sizing":{"mode":"fixed"}},"models":{"default":{"sizing":{"mode":"auto"}}},"knowledge":{"docs":{"sizing":{"mode":"auto","min":{"memory":"512Mi"},"max":{"cpu":"2","memory":"4Gi"}}}},"ingestion":{"nightly-sync":{"compute":{"memory":"1Gi"},"sizing":{"mode":"fixed"}}}}}`,
+		"production": `{"cluster_id":"us-east-1","interfaces":{"adapters":["web","slack"],"auth":{"web":{"public":false},"custom":{"public":true}}},"variables":{"LOG_LEVEL":{"value":"info"},"OPENAI_API_KEY":{"ref":"OPENAI_API_KEY"},"PORT":{"value":"8080"}},"models":{"default":"claude-sonnet-5-5"},"ingestion":{"discussion-sweep":{"schedule":"*/15 * * * *"},"nightly-sync":{"schedule":"0 3 * * *","overlap":"replace","timeout":"90m"}},"bindings":{"knowledge":{"docs":"kb_docs_prod"}},"provisioning":{"agent":{"compute":{"cpu":"1","memory":"2Gi"},"sizing":{"mode":"fixed"}},"models":{"default":{"sizing":{"mode":"auto"}}},"knowledge":{"docs":{"sizing":{"mode":"auto","min":{"memory":"512Mi"},"max":{"cpu":"2","memory":"4Gi"}}}},"ingestion":{"nightly-sync":{"compute":{"memory":"1Gi"},"sizing":{"mode":"fixed"}}}}}`,
 		"staging":    `{}`,
 	}
 	for name, want := range cases {
@@ -90,13 +90,13 @@ func TestParseRejectsInvalidDocuments(t *testing.T) {
 		{"high availability on the agent", "spec: deploy/v1\nenvironments: {a: {resources: {agent: {sizing: fixed, cpu: \"1\", high_availability: true}}}}\n", "agent: high_availability is available only for a knowledge entry"},
 		{"high availability with auto sizing", "spec: deploy/v1\nenvironments: {a: {resources: {knowledge: {docs: {sizing: auto, high_availability: true}}}}}\n", "knowledge.docs: high_availability needs sizing fixed"},
 		{"empty auto bound", "spec: deploy/v1\nenvironments: {a: {resources: {models: {m: {sizing: auto, min: {}}}}}}\n", "models.m.min sets neither cpu nor memory"},
-		{"unknown overlap policy", "spec: deploy/v1\nenvironments: {a: {jobs: {sync: {overlap: queue}}}}\n", `jobs: sync: overlap is "queue", expected one of skip, allow, replace`},
-		{"timeout that is not a duration", "spec: deploy/v1\nenvironments: {a: {jobs: {sync: {timeout: forever}}}}\n", `jobs: sync: timeout "forever" is not a duration`},
-		{"zero timeout", "spec: deploy/v1\nenvironments: {a: {jobs: {sync: {timeout: 0s}}}}\n", `timeout "0s" must be a positive whole number of seconds`},
-		{"sub-second timeout", "spec: deploy/v1\nenvironments: {a: {jobs: {sync: {timeout: 1500ms}}}}\n", `timeout "1500ms" must be a positive whole number of seconds`},
-		{"empty job", "spec: deploy/v1\nenvironments: {a: {jobs: {sync: {}}}}\n", "jobs: sync sets none of schedule, overlap, or timeout"},
-		{"schedules and jobs together", "spec: deploy/v1\nenvironments: {a: {schedules: {nightly: \"0 3 * * *\"}, jobs: {sync: {overlap: skip}}}}\n", "set schedules or jobs, not both"},
-		{"unknown job key", "spec: deploy/v1\nenvironments: {a: {jobs: {sync: {retries: 3}}}}\n", "field retries not found"},
+		{"unknown overlap policy", "spec: deploy/v1\nenvironments: {a: {ingestion: {sync: {overlap: queue}}}}\n", `ingestion: sync: overlap is "queue", expected one of skip, allow, replace`},
+		{"timeout that is not a duration", "spec: deploy/v1\nenvironments: {a: {ingestion: {sync: {timeout: forever}}}}\n", `ingestion: sync: timeout "forever" is not a duration`},
+		{"zero timeout", "spec: deploy/v1\nenvironments: {a: {ingestion: {sync: {timeout: 0s}}}}\n", `timeout "0s" must be a positive whole number of seconds`},
+		{"sub-second timeout", "spec: deploy/v1\nenvironments: {a: {ingestion: {sync: {timeout: 1500ms}}}}\n", `timeout "1500ms" must be a positive whole number of seconds`},
+		{"empty ingestion entry", "spec: deploy/v1\nenvironments: {a: {ingestion: {sync: {}}}}\n", "ingestion: sync sets none of schedule, overlap, or timeout"},
+		{"schedules and ingestion together", "spec: deploy/v1\nenvironments: {a: {schedules: {nightly: \"0 3 * * *\"}, ingestion: {sync: {overlap: skip}}}}\n", "set schedules or ingestion, not both"},
+		{"unknown ingestion key", "spec: deploy/v1\nenvironments: {a: {ingestion: {sync: {retries: 3}}}}\n", "field retries not found"},
 		{"environment name with spaces", "spec: deploy/v1\nenvironments: {\" a\": {}}\n", "no surrounding spaces"},
 		{"two documents", "spec: deploy/v1\nenvironments: {a: {}}\n---\nspec: deploy/v1\n", "exactly one YAML document"},
 	}
@@ -148,7 +148,7 @@ func TestParseTimeoutAcceptsWholeSecondDurations(t *testing.T) {
 	}
 }
 
-func TestParseStillSendsSchedulesForAnEnvironmentWithoutJobs(t *testing.T) {
+func TestParseStillSendsSchedulesForAnEnvironmentWithoutIngestion(t *testing.T) {
 	doc, err := Parse("spec: deploy/v1\nenvironments:\n  a:\n    schedules: { nightly: \"0 3 * * *\" }\n")
 	if err != nil {
 		t.Fatalf("Parse() error = %v, want nil", err)
@@ -158,6 +158,6 @@ func TestParseStillSendsSchedulesForAnEnvironmentWithoutJobs(t *testing.T) {
 		t.Fatalf("Marshal() error = %v", err)
 	}
 	if want := `{"schedules":{"nightly":"0 3 * * *"}}`; string(got) != want {
-		t.Errorf("TemplateRequest() = %s, want %s so files written before jobs keep deploying", got, want)
+		t.Errorf("TemplateRequest() = %s, want %s so files written before ingestion keep deploying", got, want)
 	}
 }

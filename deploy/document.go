@@ -45,17 +45,17 @@ type Environment struct {
 	Public     *Public
 	Variables  map[string]Variable
 	Models     map[string]string
-	// Schedules is the deprecated form of Jobs; an environment sets one or the
+	// Schedules is the deprecated form of Ingestion; an environment sets one or the
 	// other.
 	Schedules map[string]string
-	Jobs      map[string]Job
+	Ingestion map[string]Ingestion
 	Knowledge map[string]string
 	Resources *Resources
 }
 
-// Job configures the runs of one scheduled ingestion job. An empty field keeps
-// the deployment's current value.
-type Job struct {
+// Ingestion configures the runs of one scheduled ingestion. An empty field
+// keeps the deployment's current value.
+type Ingestion struct {
 	Schedule string
 	Overlap  string
 	Timeout  string
@@ -103,19 +103,19 @@ type rawDocument struct {
 }
 
 type rawEnvironment struct {
-	Branch     string              `yaml:"branch"`
-	Cluster    string              `yaml:"cluster"`
-	Interfaces []string            `yaml:"interfaces"`
-	Public     *rawPublic          `yaml:"public"`
-	Variables  map[string]Variable `yaml:"variables"`
-	Models     map[string]string   `yaml:"models"`
-	Schedules  map[string]string   `yaml:"schedules"`
-	Jobs       map[string]rawJob   `yaml:"jobs"`
-	Knowledge  map[string]string   `yaml:"knowledge"`
-	Resources  *rawResources       `yaml:"resources"`
+	Branch     string                  `yaml:"branch"`
+	Cluster    string                  `yaml:"cluster"`
+	Interfaces []string                `yaml:"interfaces"`
+	Public     *rawPublic              `yaml:"public"`
+	Variables  map[string]Variable     `yaml:"variables"`
+	Models     map[string]string       `yaml:"models"`
+	Schedules  map[string]string       `yaml:"schedules"`
+	Ingestion  map[string]rawIngestion `yaml:"ingestion"`
+	Knowledge  map[string]string       `yaml:"knowledge"`
+	Resources  *rawResources           `yaml:"resources"`
 }
 
-type rawJob struct {
+type rawIngestion struct {
 	Schedule string `yaml:"schedule"`
 	Overlap  string `yaml:"overlap"`
 	Timeout  string `yaml:"timeout"`
@@ -243,12 +243,12 @@ func normalizeEnvironment(r rawEnvironment) (Environment, error) {
 			return Environment{}, fmt.Errorf("variables: %s has no value", name)
 		}
 	}
-	if len(r.Schedules) > 0 && len(r.Jobs) > 0 {
-		return Environment{}, errors.New("set schedules or jobs, not both; jobs replaces schedules")
+	if len(r.Schedules) > 0 && len(r.Ingestion) > 0 {
+		return Environment{}, errors.New("set schedules or ingestion, not both; ingestion replaces schedules")
 	}
-	jobs, err := normalizeJobs(r.Jobs)
+	ingestion, err := normalizeIngestion(r.Ingestion)
 	if err != nil {
-		return Environment{}, fmt.Errorf("jobs: %w", err)
+		return Environment{}, fmt.Errorf("ingestion: %w", err)
 	}
 
 	env := Environment{
@@ -258,7 +258,7 @@ func normalizeEnvironment(r rawEnvironment) (Environment, error) {
 		Variables:  r.Variables,
 		Models:     r.Models,
 		Schedules:  r.Schedules,
-		Jobs:       jobs,
+		Ingestion:  ingestion,
 		Knowledge:  r.Knowledge,
 	}
 	if r.Public != nil {
@@ -360,34 +360,34 @@ func normalizeBound(label string, r *rawSize) (*Size, error) {
 	return &b, nil
 }
 
-func normalizeJobs(in map[string]rawJob) (map[string]Job, error) {
+func normalizeIngestion(in map[string]rawIngestion) (map[string]Ingestion, error) {
 	if len(in) == 0 {
 		return nil, nil
 	}
-	out := make(map[string]Job, len(in))
+	out := make(map[string]Ingestion, len(in))
 	for name, r := range in {
-		job := Job{
+		ing := Ingestion{
 			Schedule: strings.TrimSpace(r.Schedule),
 			Overlap:  strings.TrimSpace(r.Overlap),
 			Timeout:  strings.TrimSpace(r.Timeout),
 		}
-		if job == (Job{}) {
+		if ing == (Ingestion{}) {
 			return nil, fmt.Errorf("%s sets none of schedule, overlap, or timeout", name)
 		}
-		if job.Overlap != "" && !slices.Contains(overlapPolicies, job.Overlap) {
-			return nil, fmt.Errorf("%s: overlap is %q, expected one of %s", name, job.Overlap, strings.Join(overlapPolicies, ", "))
+		if ing.Overlap != "" && !slices.Contains(overlapPolicies, ing.Overlap) {
+			return nil, fmt.Errorf("%s: overlap is %q, expected one of %s", name, ing.Overlap, strings.Join(overlapPolicies, ", "))
 		}
-		if job.Timeout != "" {
-			if _, err := ParseTimeout(job.Timeout); err != nil {
+		if ing.Timeout != "" {
+			if _, err := ParseTimeout(ing.Timeout); err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
 		}
-		out[name] = job
+		out[name] = ing
 	}
 	return out, nil
 }
 
-// ParseTimeout parses a job run timeout such as "90m" or "6h". It
+// ParseTimeout parses an ingestion run timeout such as "90m" or "6h". It
 // must be a positive whole number of seconds.
 func ParseTimeout(s string) (time.Duration, error) {
 	d, err := time.ParseDuration(strings.TrimSpace(s))
