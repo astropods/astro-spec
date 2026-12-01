@@ -45,7 +45,7 @@ type Environment struct {
 	Public     *Public
 	Variables  map[string]Variable
 	Models     map[string]string
-	// Schedules is the legacy form of Jobs; an environment sets one or the
+	// Schedules is the deprecated form of Jobs; an environment sets one or the
 	// other.
 	Schedules map[string]string
 	Jobs      map[string]Job
