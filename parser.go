@@ -40,6 +40,9 @@ func Parse(data []byte) (*AstroSpec, error) {
 		}
 		return nil, fmt.Errorf("failed to parse spec YAML: %w", err)
 	}
+	if err := normalizeJobsAndServices(&spec); err != nil {
+		return nil, err
+	}
 
 	return &spec, nil
 }
@@ -68,6 +71,12 @@ func ParseSpecBytes(data []byte) (*AstroSpec, error) {
 			return nil, fmt.Errorf("failed to parse spec: the @ character in the name field must be quoted, e.g. name: \"@org/agent\"")
 		}
 		return nil, fmt.Errorf("failed to parse spec: %w", err)
+	}
+	if err := validateJobsAndServices(&spec); err != nil {
+		return nil, err
+	}
+	if err := normalizeJobsAndServices(&spec); err != nil {
+		return nil, err
 	}
 
 	// Validate required fields
@@ -107,7 +116,7 @@ func ParseSpecBytes(data []byte) (*AstroSpec, error) {
 			return nil, err
 		}
 	}
-	if err := ValidateJobs(spec.Agent.Jobs); err != nil {
+	if err := ValidateAbilities(spec.Agent.Abilities); err != nil {
 		return nil, err
 	}
 	if err := ValidatePorts(spec.Agent); err != nil {
@@ -268,28 +277,28 @@ func ParseSpecBytes(data []byte) (*AstroSpec, error) {
 	return &spec, nil
 }
 
-var validJobName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+var validAbilityName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 
-// ReservedJobPrefix starts the job every agent gets from its name.
-const ReservedJobPrefix = "agent."
+// ReservedAbilityPrefix starts the ability every agent gets from its name.
+const ReservedAbilityPrefix = "agent."
 
-const maxJobDescriptionLength = 500
+const maxAbilityDescriptionLength = 500
 
-// ValidateJobs applies the agent.jobs rules ParseSpec enforces, for a spec
+// ValidateAbilities applies the agent.abilities rules ParseSpec enforces, for a spec
 // that arrives already decoded.
-func ValidateJobs(jobs []Job) error {
-	seen := make(map[string]bool, len(jobs))
-	for i, s := range jobs {
-		path := fmt.Sprintf("agent.jobs[%d]", i)
+func ValidateAbilities(abilities []Ability) error {
+	seen := make(map[string]bool, len(abilities))
+	for i, s := range abilities {
+		path := fmt.Sprintf("agent.abilities[%d]", i)
 		switch {
-		case !validJobName.MatchString(s.Name):
+		case !validAbilityName.MatchString(s.Name):
 			return fmt.Errorf("%s.name: %q must be lowercase letters, digits, dots, dashes and underscores, starting with a letter or digit, at most 128 characters", path, s.Name)
-		case strings.HasPrefix(s.Name, ReservedJobPrefix):
-			return fmt.Errorf("%s.name: %q uses the reserved prefix %q; every agent already has %s<name>", path, s.Name, ReservedJobPrefix, ReservedJobPrefix)
+		case strings.HasPrefix(s.Name, ReservedAbilityPrefix):
+			return fmt.Errorf("%s.name: %q uses the reserved prefix %q; every agent already has %s<name>", path, s.Name, ReservedAbilityPrefix, ReservedAbilityPrefix)
 		case seen[s.Name]:
 			return fmt.Errorf("%s.name: %q is listed twice", path, s.Name)
-		case len([]rune(s.Description)) > maxJobDescriptionLength:
-			return fmt.Errorf("%s.description: must be at most %d characters", path, maxJobDescriptionLength)
+		case len([]rune(s.Description)) > maxAbilityDescriptionLength:
+			return fmt.Errorf("%s.description: must be at most %d characters", path, maxAbilityDescriptionLength)
 		}
 		seen[s.Name] = true
 	}
@@ -520,6 +529,9 @@ func DeprecationWarnings(s *AstroSpec) []string {
 			warnings = append(warnings, "dev.interfaces.frontend.port is deprecated; set the port in agent.ports instead")
 		}
 	}
+	if s.declaredIngestion {
+		warnings = append(warnings, "ingestion is deprecated; declare jobs for containers that run to completion and services for webhook receivers")
+	}
 	if s.Agent.Distributed {
 		warnings = append(warnings, "agent.distributed is deprecated and ignored; the replica count is set when the agent is deployed")
 	}
@@ -533,4 +545,69 @@ func scopeContains(scope []string, value string) bool {
 		}
 	}
 	return false
+}
+
+var validJobTriggers = []string{"schedule", "startup", "manual"}
+
+func validateJobsAndServices(s *AstroSpec) error {
+	for name, job := range s.Jobs {
+		path := "jobs." + name
+		if !slices.Contains(validJobTriggers, job.Trigger.Type) {
+			return fmt.Errorf("%s.trigger.type: must be one of %s", path, strings.Join(validJobTriggers, ", "))
+		}
+		if err := validateWorkloadContainer(path, job.Container, job.Inputs); err != nil {
+			return err
+		}
+	}
+	for name, svc := range s.Services {
+		path := "services." + name
+		if svc.Container.Port <= 0 {
+			return fmt.Errorf("%s.container.port: required, the port the service serves HTTP on", path)
+		}
+		if err := validateWorkloadContainer(path, svc.Container, svc.Inputs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateWorkloadContainer(path string, c ContainerConfig, inputs []Input) error {
+	if c.Image == "" && c.Build == nil {
+		return fmt.Errorf("%s.container: image or build is required", path)
+	}
+	if c.Build != nil {
+		if err := validateBuildConfig(path+".container.build", c.Build); err != nil {
+			return err
+		}
+	}
+	for i, input := range inputs {
+		if err := validateInput(fmt.Sprintf("%s.inputs[%d]", path, i), input); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// normalizeJobsAndServices copies jobs and services into Ingestion, which the
+// platform reads, and clears them so a re-marshaled spec parses again.
+func normalizeJobsAndServices(s *AstroSpec) error {
+	if len(s.Jobs) == 0 && len(s.Services) == 0 {
+		s.declaredIngestion = len(s.Ingestion) > 0
+		return nil
+	}
+	if len(s.Ingestion) > 0 {
+		return fmt.Errorf("set ingestion or jobs and services, not both; jobs and services replace ingestion")
+	}
+	s.Ingestion = make(map[string]Ingestion, len(s.Jobs)+len(s.Services))
+	for name, job := range s.Jobs {
+		s.Ingestion[name] = Ingestion{Container: job.Container, Trigger: IngestionTrigger(job.Trigger), Inputs: job.Inputs}
+	}
+	for name, svc := range s.Services {
+		if _, ok := s.Jobs[name]; ok {
+			return fmt.Errorf("services.%s: jobs also has an entry named %s; names must be unique across jobs and services", name, name)
+		}
+		s.Ingestion[name] = Ingestion{Container: svc.Container, Trigger: IngestionTrigger{Type: "webhook"}, Inputs: svc.Inputs}
+	}
+	s.Jobs, s.Services = nil, nil
+	return nil
 }
