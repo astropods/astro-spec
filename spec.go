@@ -26,10 +26,14 @@ type AstroSpec struct {
 	Integrations map[string]Integration    `json:"integrations,omitempty" yaml:"integrations,omitempty" jsonschema:"description=Integration sidecar containers"`
 	Providers    map[string]CustomProvider `json:"providers,omitempty" yaml:"providers,omitempty" jsonschema:"description=Custom provider definitions"`
 	Inputs       map[string]Input          `json:"inputs,omitempty" yaml:"inputs,omitempty" jsonschema:"description=User-supplied inputs injected into every container"`
-	Ingestion    map[string]Ingestion      `json:"ingestion,omitempty" yaml:"ingestion,omitempty" jsonschema:"description=Data ingestion pipelines"`
+	Ingestion    map[string]Ingestion      `json:"ingestion,omitempty" yaml:"ingestion,omitempty" jsonschema:"description=Deprecated: use jobs and services. Data ingestion pipelines"`
+	Jobs         map[string]JobSpec        `json:"jobs,omitempty" yaml:"jobs,omitempty" jsonschema:"description=Containers that run to completion on a schedule\\, at startup\\, or on demand"`
+	Services     map[string]ServiceSpec    `json:"services,omitempty" yaml:"services,omitempty" jsonschema:"description=Always-on containers that serve HTTP on a port\\, such as a webhook receiver"`
 	Dev          *Dev                      `json:"dev,omitempty" yaml:"dev,omitempty" jsonschema:"description=Local development overrides"`
 	Sandbox      *Sandbox                  `json:"sandbox,omitempty" yaml:"sandbox,omitempty" jsonschema:"description=Declares that the agent uses a sandbox and what that sandbox contains"`
 	Connections  []Connection              `json:"connections,omitempty" yaml:"connections,omitempty" jsonschema:"description=Connections the agent uses as the chatting user, after that user allows it"`
+
+	declaredIngestion bool
 }
 
 type Connection struct {
@@ -159,7 +163,7 @@ type Container struct {
 	Ports       map[string]AgentPort `json:"ports,omitempty" yaml:"ports,omitempty" jsonschema:"description=Ports the agent container listens on\\, keyed by name. Each is injected as ASTRO_PORT_<NAME>"`
 	Healthcheck *Healthcheck         `json:"healthcheck,omitempty" yaml:"healthcheck,omitempty"`
 	Inputs      []Input              `json:"inputs,omitempty" yaml:"inputs,omitempty" jsonschema:"description=User-supplied inputs injected into the agent container"`
-	Jobs        []Job                `json:"jobs,omitempty" yaml:"jobs,omitempty" jsonschema:"description=Jobs the agent takes tasks for on the agent mesh. Advertised only when the agent is deployed with the mesh interface. Every agent also has agent.<name>"`
+	Abilities   []Ability            `json:"abilities,omitempty" yaml:"abilities,omitempty" jsonschema:"description=Kinds of work other agents and room observers can send this agent a task for\\, by name. Advertised only when the agent is deployed with the mesh interface. Every agent also has agent.<name>"`
 	// Annotations are agent-scoped key/value hints. Well-known key: "runtime"
 	// selects the agent runtime ("agentcore" for AWS Bedrock AgentCore mode;
 	// empty/absent = the default runtime).
@@ -173,11 +177,11 @@ type Container struct {
 	AIGateway bool `json:"astro_ai_gateway,omitempty" yaml:"astro_ai_gateway,omitempty" jsonschema:"description=Deprecated: use a model with provider: gateway. Enables Astro AI Gateway access (injects ASTRO_GATEWAY_URL and ASTRO_GATEWAY_API_KEY)"`
 }
 
-// Job is a kind of work the agent takes on the agent mesh. Another agent,
-// or a room observer, sends it a task by naming the job.
-type Job struct {
+// Ability is a kind of work the agent takes on the agent mesh. Another agent,
+// or a room observer, sends it a task by naming the ability.
+type Ability struct {
 	Name        string `json:"name" yaml:"name" jsonschema:"description=Lowercase letters\\, digits\\, dots\\, dashes and underscores. Starts with a letter or digit. At most 128 characters. Names starting with agent. are reserved,pattern=^[a-z0-9][a-z0-9._-]{0\\,127}$"`
-	Description string `json:"description,omitempty" yaml:"description,omitempty" jsonschema:"description=What the agent does with a task for this job"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty" jsonschema:"description=What the agent does with a task for this ability"`
 }
 
 // Runtime returns the agent's declared runtime annotation, or "" for the default runtime.
@@ -392,7 +396,7 @@ type ContainerConfig struct {
 // Dev provides local development overrides read by `astro dev`.
 type Dev struct {
 	Interfaces *DevInterfaces    `json:"interfaces,omitempty" yaml:"interfaces,omitempty" jsonschema:"description=Local dev configuration for frontend and messaging interfaces"`
-	Schedules  map[string]string `json:"schedules,omitempty" yaml:"schedules,omitempty" jsonschema:"description=Cron schedules for ingestion jobs during dev"`
+	Schedules  map[string]string `json:"schedules,omitempty" yaml:"schedules,omitempty" jsonschema:"description=Cron schedules for scheduled jobs during dev"`
 	Command    string            `json:"command,omitempty" yaml:"command,omitempty" jsonschema:"description=Start command for the agent (default: bun --watch run start)"`
 	Watch      []string          `json:"watch,omitempty" yaml:"watch,omitempty" jsonschema:"description=Project directories mounted into the agent container for hot reload. Default: [agent]. List every directory your start command imports. Leave out any directory your Dockerfile builds rather than copies (a compiled output directory; a virtual environment; node_modules). Mounting one replaces what the build produced with your host's copy. It is either absent or built for a different platform than the image. A directory you name that does not exist is skipped."`
 	Overrides  *DevOverrides     `json:"overrides,omitempty" yaml:"overrides,omitempty" jsonschema:"description=Image overrides for local dev services"`
@@ -686,4 +690,23 @@ type Ingestion struct {
 
 type IngestionTrigger struct {
 	Type string `json:"type" yaml:"type" jsonschema:"description=When the ingestion runs,enum=schedule,enum=manual,enum=startup,enum=webhook"`
+}
+
+// JobSpec is a container that runs to completion. Parsing copies it into
+// AstroSpec.Ingestion with its trigger.
+type JobSpec struct {
+	Container ContainerConfig `json:"container" yaml:"container"`
+	Trigger   JobTrigger      `json:"trigger" yaml:"trigger"`
+	Inputs    []Input         `json:"inputs,omitempty" yaml:"inputs,omitempty" jsonschema:"description=User-supplied inputs injected into the job container"`
+}
+
+type JobTrigger struct {
+	Type string `json:"type" yaml:"type" jsonschema:"description=When the job runs,enum=schedule,enum=startup,enum=manual"`
+}
+
+// ServiceSpec is an always-on container that serves HTTP on container.port.
+// Parsing copies it into AstroSpec.Ingestion with a webhook trigger.
+type ServiceSpec struct {
+	Container ContainerConfig `json:"container" yaml:"container"`
+	Inputs    []Input         `json:"inputs,omitempty" yaml:"inputs,omitempty" jsonschema:"description=User-supplied inputs injected into the service container"`
 }

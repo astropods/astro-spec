@@ -238,7 +238,7 @@
           "type": "array",
           "description": "User-supplied inputs injected into the agent container"
         },
-        "jobs": {
+        "abilities": {
           "items": {
             "properties": {
               "name": {
@@ -248,7 +248,7 @@
               },
               "description": {
                 "type": "string",
-                "description": "What the agent does with a task for this job"
+                "description": "What the agent does with a task for this ability"
               }
             },
             "additionalProperties": false,
@@ -258,7 +258,7 @@
             ]
           },
           "type": "array",
-          "description": "Jobs the agent takes tasks for on the agent mesh. Advertised only when the agent is deployed with the mesh interface. Every agent also has agent.\u003cname\u003e"
+          "description": "Kinds of work other agents and room observers can send this agent a task for, by name. Advertised only when the agent is deployed with the mesh interface. Every agent also has agent.\u003cname\u003e"
         },
         "annotations": {
           "additionalProperties": {
@@ -1095,7 +1095,348 @@
         ]
       },
       "type": "object",
-      "description": "Data ingestion pipelines"
+      "description": "Deprecated: use jobs and services. Data ingestion pipelines"
+    },
+    "jobs": {
+      "additionalProperties": {
+        "properties": {
+          "container": {
+            "properties": {
+              "image": {
+                "type": "string"
+              },
+              "build": {
+                "properties": {
+                  "context": {
+                    "type": "string"
+                  },
+                  "dockerfile": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "args": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "secrets": {
+                    "items": {
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "env": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "id"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "context",
+                  "dockerfile"
+                ]
+              },
+              "port": {
+                "type": "integer"
+              },
+              "volume": {
+                "type": "string",
+                "description": "Mount path for persistent data volume inside the container"
+              },
+              "environment": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "healthcheck": {
+                "properties": {
+                  "test": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "interval": {
+                    "type": "string"
+                  },
+                  "timeout": {
+                    "type": "string"
+                  },
+                  "retries": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object"
+              }
+            },
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "trigger": {
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "schedule",
+                  "startup",
+                  "manual"
+                ],
+                "description": "When the job runs"
+              }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "type"
+            ]
+          },
+          "inputs": {
+            "items": {
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Env var key injected into the target container"
+                },
+                "datatype": {
+                  "type": "string",
+                  "enum": [
+                    "string",
+                    "boolean",
+                    "number",
+                    "array",
+                    "object"
+                  ],
+                  "description": "Value type"
+                },
+                "secret": {
+                  "type": "boolean",
+                  "description": "If true"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "display-as": {
+                  "type": "string",
+                  "enum": [
+                    "short-text",
+                    "long-text",
+                    "select"
+                  ],
+                  "description": "UI rendering hint"
+                },
+                "options": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "description": "Allowed values; required when display-as is select"
+                },
+                "default": {
+                  "type": "string"
+                },
+                "optional": {
+                  "type": "boolean",
+                  "description": "If true"
+                }
+              },
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "name",
+                "datatype"
+              ]
+            },
+            "type": "array",
+            "description": "User-supplied inputs injected into the job container"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "container",
+          "trigger"
+        ]
+      },
+      "type": "object",
+      "description": "Containers that run to completion on a schedule, at startup, or on demand"
+    },
+    "services": {
+      "additionalProperties": {
+        "properties": {
+          "container": {
+            "properties": {
+              "image": {
+                "type": "string"
+              },
+              "build": {
+                "properties": {
+                  "context": {
+                    "type": "string"
+                  },
+                  "dockerfile": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "args": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "secrets": {
+                    "items": {
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "env": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "id"
+                      ]
+                    },
+                    "type": "array"
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "context",
+                  "dockerfile"
+                ]
+              },
+              "port": {
+                "type": "integer"
+              },
+              "volume": {
+                "type": "string",
+                "description": "Mount path for persistent data volume inside the container"
+              },
+              "environment": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "healthcheck": {
+                "properties": {
+                  "test": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "interval": {
+                    "type": "string"
+                  },
+                  "timeout": {
+                    "type": "string"
+                  },
+                  "retries": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false,
+                "type": "object"
+              }
+            },
+            "additionalProperties": false,
+            "type": "object"
+          },
+          "inputs": {
+            "items": {
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Env var key injected into the target container"
+                },
+                "datatype": {
+                  "type": "string",
+                  "enum": [
+                    "string",
+                    "boolean",
+                    "number",
+                    "array",
+                    "object"
+                  ],
+                  "description": "Value type"
+                },
+                "secret": {
+                  "type": "boolean",
+                  "description": "If true"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "display-as": {
+                  "type": "string",
+                  "enum": [
+                    "short-text",
+                    "long-text",
+                    "select"
+                  ],
+                  "description": "UI rendering hint"
+                },
+                "options": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "description": "Allowed values; required when display-as is select"
+                },
+                "default": {
+                  "type": "string"
+                },
+                "optional": {
+                  "type": "boolean",
+                  "description": "If true"
+                }
+              },
+              "additionalProperties": false,
+              "type": "object",
+              "required": [
+                "name",
+                "datatype"
+              ]
+            },
+            "type": "array",
+            "description": "User-supplied inputs injected into the service container"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "container"
+        ]
+      },
+      "type": "object",
+      "description": "Always-on containers that serve HTTP on a port, such as a webhook receiver"
     },
     "dev": {
       "properties": {
@@ -1190,7 +1531,7 @@
             "type": "string"
           },
           "type": "object",
-          "description": "Cron schedules for ingestion jobs during dev"
+          "description": "Cron schedules for scheduled jobs during dev"
         },
         "command": {
           "type": "string",
