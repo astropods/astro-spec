@@ -22,9 +22,8 @@ environments:
       PORT: 8080
       OPENAI_API_KEY: { ref: OPENAI_API_KEY }
     models: { default: claude-sonnet-5-5 }
-    schedules: { nightly-sync: "0 3 * * *" }
     jobs:
-      nightly-sync: { overlap: replace, timeout: 90m }
+      nightly-sync: { schedule: "0 3 * * *", overlap: replace, timeout: 90m }
       discussion-sweep: { schedule: "*/15 * * * *" }
     knowledge: { docs: kb_docs_prod }
     resources:
@@ -48,7 +47,7 @@ func TestParseMapsEachEnvironmentOntoATemplateRequest(t *testing.T) {
 	}
 
 	cases := map[string]string{
-		"production": `{"cluster_id":"us-east-1","interfaces":{"adapters":["web","slack"],"auth":{"web":{"public":false},"custom":{"public":true}}},"variables":{"LOG_LEVEL":{"value":"info"},"OPENAI_API_KEY":{"ref":"OPENAI_API_KEY"},"PORT":{"value":"8080"}},"models":{"default":"claude-sonnet-5-5"},"schedules":{"nightly-sync":"0 3 * * *"},"jobs":{"discussion-sweep":{"schedule":"*/15 * * * *"},"nightly-sync":{"overlap":"replace","timeout":"90m"}},"bindings":{"knowledge":{"docs":"kb_docs_prod"}},"provisioning":{"agent":{"compute":{"cpu":"1","memory":"2Gi"},"sizing":{"mode":"fixed"}},"models":{"default":{"sizing":{"mode":"auto"}}},"knowledge":{"docs":{"sizing":{"mode":"auto","min":{"memory":"512Mi"},"max":{"cpu":"2","memory":"4Gi"}}}},"ingestion":{"nightly-sync":{"compute":{"memory":"1Gi"},"sizing":{"mode":"fixed"}}}}}`,
+		"production": `{"cluster_id":"us-east-1","interfaces":{"adapters":["web","slack"],"auth":{"web":{"public":false},"custom":{"public":true}}},"variables":{"LOG_LEVEL":{"value":"info"},"OPENAI_API_KEY":{"ref":"OPENAI_API_KEY"},"PORT":{"value":"8080"}},"models":{"default":"claude-sonnet-5-5"},"jobs":{"discussion-sweep":{"schedule":"*/15 * * * *"},"nightly-sync":{"schedule":"0 3 * * *","overlap":"replace","timeout":"90m"}},"bindings":{"knowledge":{"docs":"kb_docs_prod"}},"provisioning":{"agent":{"compute":{"cpu":"1","memory":"2Gi"},"sizing":{"mode":"fixed"}},"models":{"default":{"sizing":{"mode":"auto"}}},"knowledge":{"docs":{"sizing":{"mode":"auto","min":{"memory":"512Mi"},"max":{"cpu":"2","memory":"4Gi"}}}},"ingestion":{"nightly-sync":{"compute":{"memory":"1Gi"},"sizing":{"mode":"fixed"}}}}}`,
 		"staging":    `{}`,
 	}
 	for name, want := range cases {
@@ -96,7 +95,7 @@ func TestParseRejectsInvalidDocuments(t *testing.T) {
 		{"zero timeout", "spec: deploy/v1\nenvironments: {a: {jobs: {sync: {timeout: 0s}}}}\n", `timeout "0s" must be a positive whole number of seconds`},
 		{"sub-second timeout", "spec: deploy/v1\nenvironments: {a: {jobs: {sync: {timeout: 1500ms}}}}\n", `timeout "1500ms" must be a positive whole number of seconds`},
 		{"empty job", "spec: deploy/v1\nenvironments: {a: {jobs: {sync: {}}}}\n", "jobs: sync sets none of schedule, overlap, or timeout"},
-		{"schedule in both places", "spec: deploy/v1\nenvironments: {a: {schedules: {sync: \"0 3 * * *\"}, jobs: {sync: {schedule: \"0 4 * * *\"}}}}\n", "jobs: sync: schedule is also set in schedules"},
+		{"schedules and jobs together", "spec: deploy/v1\nenvironments: {a: {schedules: {nightly: \"0 3 * * *\"}, jobs: {sync: {overlap: skip}}}}\n", "set schedules or jobs, not both"},
 		{"unknown job key", "spec: deploy/v1\nenvironments: {a: {jobs: {sync: {retries: 3}}}}\n", "field retries not found"},
 		{"environment name with spaces", "spec: deploy/v1\nenvironments: {\" a\": {}}\n", "no surrounding spaces"},
 		{"two documents", "spec: deploy/v1\nenvironments: {a: {}}\n---\nspec: deploy/v1\n", "exactly one YAML document"},
@@ -146,5 +145,19 @@ func TestParseTimeoutAcceptsWholeSecondDurations(t *testing.T) {
 		if got != want {
 			t.Errorf("ParseTimeout(%q) = %v, want %v", in, got, want)
 		}
+	}
+}
+
+func TestParseStillSendsSchedulesForAnEnvironmentWithoutJobs(t *testing.T) {
+	doc, err := Parse("spec: deploy/v1\nenvironments:\n  a:\n    schedules: { nightly: \"0 3 * * *\" }\n")
+	if err != nil {
+		t.Fatalf("Parse() error = %v, want nil", err)
+	}
+	got, err := json.Marshal(doc.Environments["a"].TemplateRequest())
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	if want := `{"schedules":{"nightly":"0 3 * * *"}}`; string(got) != want {
+		t.Errorf("TemplateRequest() = %s, want %s so files written before jobs keep deploying", got, want)
 	}
 }
