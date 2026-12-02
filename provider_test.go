@@ -71,14 +71,11 @@ func TestIsGatewayModelProvider(t *testing.T) {
 
 func TestGatewayModel_Semantics(t *testing.T) {
 	m := Model{Provider: "gateway", Models: []string{"claude-sonnet-4-6", "gpt-4o"}}
-	if !m.IsProviderMode() {
-		t.Error("gateway model should be provider mode")
+	if !m.IsGateway() {
+		t.Error("a model with provider gateway should route through the AI Gateway")
 	}
-	if m.DeploysContainer(nil) {
-		t.Error("gateway model must not deploy a container")
-	}
-	if rc := m.ResolvedContainer(); rc.Image != "" || rc.Port != 0 {
-		t.Errorf("gateway ResolvedContainer() = %+v, want zero value", rc)
+	if got := m.ResolvedModels(); len(got) != 2 || got[0] != "claude-sonnet-4-6" || got[1] != "gpt-4o" {
+		t.Errorf("ResolvedModels() = %v, want the declared gateway options in order", got)
 	}
 }
 

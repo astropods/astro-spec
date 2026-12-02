@@ -21,7 +21,7 @@ type AstroSpec struct {
 	// meta.tags as a fallback when a spec ships no AGENT.md.
 	Meta         Meta                      `json:"meta,omitempty" yaml:"meta,omitempty" jsonschema:"description=DEPRECATED - omit. description/tags moved to the Agent Card (v1.2) but are still accepted and read as a fallback. visibility moved to the platform UI and API (v1.5)"`
 	Agent        Container                 `json:"agent" yaml:"agent" jsonschema:"description=Main agent container"`
-	Models       map[string]Model          `json:"models,omitempty" yaml:"models,omitempty" jsonschema:"description=Model sidecar containers"`
+	Models       map[string]Model          `json:"models,omitempty" yaml:"models,omitempty" jsonschema:"description=Models the agent calls through a provider"`
 	Knowledge    map[string]Knowledge      `json:"knowledge,omitempty" yaml:"knowledge,omitempty" jsonschema:"description=Knowledge store containers"`
 	Integrations map[string]Integration    `json:"integrations,omitempty" yaml:"integrations,omitempty" jsonschema:"description=Integration sidecar containers"`
 	Providers    map[string]CustomProvider `json:"providers,omitempty" yaml:"providers,omitempty" jsonschema:"description=Custom provider definitions"`
@@ -256,11 +256,9 @@ type CustomProvider struct {
 }
 
 type Model struct {
-	Provider  string           `json:"provider,omitempty" yaml:"provider,omitempty" jsonschema:"description=Cloud model provider (e.g. anthropic/openai) or custom provider name"`
-	Models    []string         `json:"models,omitempty" yaml:"models,omitempty" jsonschema:"description=Model identifiers to make available"`
-	Model     string           `json:"model,omitempty" yaml:"model,omitempty" jsonschema:"description=Deprecated: use models instead. Single model identifier."`
-	Container *ContainerConfig `json:"container,omitempty" yaml:"container,omitempty" jsonschema:"description=Custom container config (alternative to provider)"`
-	Inputs    []Input          `json:"inputs,omitempty" yaml:"inputs,omitempty" jsonschema:"description=User-supplied inputs injected into the model container"`
+	Provider string   `json:"provider" yaml:"provider" jsonschema:"description=Cloud model provider (e.g. anthropic/openai) or custom provider name"`
+	Models   []string `json:"models,omitempty" yaml:"models,omitempty" jsonschema:"description=Model identifiers to make available"`
+	Model    string   `json:"model,omitempty" yaml:"model,omitempty" jsonschema:"description=Deprecated: use models instead. Single model identifier."`
 }
 
 // ResolvedModels returns the effective list of model identifiers,
@@ -273,11 +271,6 @@ func (m Model) ResolvedModels() []string {
 		return []string{m.Model}
 	}
 	return nil
-}
-
-// IsProviderMode returns true when the model entry uses a platform-managed provider.
-func (m Model) IsProviderMode() bool {
-	return m.Provider != ""
 }
 
 // IsGateway reports whether this model routes through the Astro AI Gateway.
@@ -297,23 +290,6 @@ func (s *AstroSpec) UsesGateway() bool {
 		}
 	}
 	return false
-}
-
-// DeploysContainer reports whether this model entry deploys a sidecar container.
-// Only container-mode models deploy a sidecar; provider-mode models are cloud
-// (credentials only) or custom (no container).
-func (m Model) DeploysContainer(customProviders map[string]CustomProvider) bool {
-	return m.Container != nil
-}
-
-// ResolvedContainer returns the effective ContainerConfig for a container-mode
-// model. Provider-mode models never deploy a container, so this returns a zero
-// value for them.
-func (m Model) ResolvedContainer() ContainerConfig {
-	if m.Container != nil {
-		return *m.Container
-	}
-	return ContainerConfig{}
 }
 
 type Knowledge struct {
@@ -358,25 +334,7 @@ func (k Knowledge) ResolvedContainer() ContainerConfig {
 }
 
 type Integration struct {
-	Provider  string           `json:"provider,omitempty" yaml:"provider,omitempty" jsonschema:"description=Platform provider (e.g. github) or custom provider name"`
-	Container *ContainerConfig `json:"container,omitempty" yaml:"container,omitempty"`
-	Inputs    []Input          `json:"inputs,omitempty" yaml:"inputs,omitempty" jsonschema:"description=User-supplied inputs injected into the integration container"`
-}
-
-// IsProviderMode returns true when the integration entry uses a cloud provider.
-func (t Integration) IsProviderMode() bool {
-	return t.Provider != ""
-}
-
-// DeploysContainer reports whether this tool entry deploys a sidecar container.
-func (t Integration) DeploysContainer(customProviders map[string]CustomProvider) bool {
-	if t.Container != nil {
-		return true
-	}
-	if _, isCustom := customProviders[t.Provider]; isCustom {
-		return false
-	}
-	return t.Provider != "" && !IsCloudIntegrationProvider(t.Provider)
+	Provider string `json:"provider" yaml:"provider" jsonschema:"description=Platform provider (e.g. github) or custom provider name"`
 }
 
 type ContainerConfig struct {

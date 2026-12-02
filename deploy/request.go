@@ -46,11 +46,9 @@ type Bindings struct {
 }
 
 type Provisioning struct {
-	Agent        *ComponentProvisioning           `json:"agent,omitempty"`
-	Models       map[string]ComponentProvisioning `json:"models,omitempty"`
-	Knowledge    map[string]ComponentProvisioning `json:"knowledge,omitempty"`
-	Integrations map[string]ComponentProvisioning `json:"integrations,omitempty"`
-	Ingestion    map[string]ComponentProvisioning `json:"ingestion,omitempty"`
+	Agent     *ComponentProvisioning           `json:"agent,omitempty"`
+	Knowledge map[string]ComponentProvisioning `json:"knowledge,omitempty"`
+	Ingestion map[string]ComponentProvisioning `json:"ingestion,omitempty"`
 }
 
 type ComponentProvisioning struct {
@@ -124,10 +122,8 @@ func (e Environment) TemplateRequest() TemplateRequest {
 
 func (r Resources) provisioning() *Provisioning {
 	p := &Provisioning{
-		Models:       componentMap(r.Models),
-		Knowledge:    componentMap(r.Knowledge),
-		Integrations: componentMap(r.Integrations),
-		Ingestion:    componentMap(r.Ingestion),
+		Knowledge: componentMap(r.Knowledge),
+		Ingestion: componentMap(r.Ingestion),
 	}
 	if r.Agent != nil {
 		c := component(*r.Agent)

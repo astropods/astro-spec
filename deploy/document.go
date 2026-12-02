@@ -73,11 +73,9 @@ type Variable struct {
 }
 
 type Resources struct {
-	Agent        *Compute
-	Models       map[string]Compute
-	Knowledge    map[string]Compute
-	Integrations map[string]Compute
-	Ingestion    map[string]Compute
+	Agent     *Compute
+	Knowledge map[string]Compute
+	Ingestion map[string]Compute
 }
 
 // Compute sizes a component. The embedded Size applies when Sizing is
@@ -288,6 +286,12 @@ func normalizeEnvironment(r rawEnvironment) (Environment, error) {
 }
 
 func normalizeResources(r rawResources) (*Resources, error) {
+	if len(r.Models) > 0 {
+		return nil, fmt.Errorf("models: a model runs on its provider and takes no resources")
+	}
+	if len(r.Integrations) > 0 {
+		return nil, fmt.Errorf("integrations: an integration runs on its provider and takes no resources")
+	}
 	res := &Resources{}
 	if r.Agent != nil {
 		c, err := normalizeCompute("agent", *r.Agent, computeOptions{storage: true})
@@ -302,9 +306,7 @@ func normalizeResources(r rawResources) (*Resources, error) {
 		out   *map[string]Compute
 		opts  computeOptions
 	}{
-		{"models", r.Models, &res.Models, computeOptions{}},
 		{"knowledge", r.Knowledge, &res.Knowledge, computeOptions{ha: true, storage: true}},
-		{"integrations", r.Integrations, &res.Integrations, computeOptions{}},
 		{"ingestion", r.Ingestion, &res.Ingestion, computeOptions{}},
 	}
 	for _, g := range groups {

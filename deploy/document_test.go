@@ -31,8 +31,6 @@ environments:
       ingestion: { nightly-sync: { sizing: fixed, memory: 1Gi } }
       knowledge:
         docs: { sizing: auto, min: { memory: 512Mi }, max: { cpu: "2", memory: 4Gi } }
-      models:
-        default: { sizing: auto }
   staging:
     branch: develop
 `
@@ -47,7 +45,7 @@ func TestParseMapsEachEnvironmentOntoATemplateRequest(t *testing.T) {
 	}
 
 	cases := map[string]string{
-		"production": `{"cluster_id":"us-east-1","interfaces":{"adapters":["web","slack"],"auth":{"web":{"public":false},"custom":{"public":true}}},"variables":{"LOG_LEVEL":{"value":"info"},"OPENAI_API_KEY":{"ref":"OPENAI_API_KEY"},"PORT":{"value":"8080"}},"models":{"default":"claude-sonnet-5-5"},"ingestion":{"discussion-sweep":{"schedule":"*/15 * * * *"},"nightly-sync":{"schedule":"0 3 * * *","overlap":"replace","timeout":"90m"}},"bindings":{"knowledge":{"docs":"kb_docs_prod"}},"provisioning":{"agent":{"compute":{"cpu":"1","memory":"2Gi"},"sizing":{"mode":"fixed"}},"models":{"default":{"sizing":{"mode":"auto"}}},"knowledge":{"docs":{"sizing":{"mode":"auto","min":{"memory":"512Mi"},"max":{"cpu":"2","memory":"4Gi"}}}},"ingestion":{"nightly-sync":{"compute":{"memory":"1Gi"},"sizing":{"mode":"fixed"}}}}}`,
+		"production": `{"cluster_id":"us-east-1","interfaces":{"adapters":["web","slack"],"auth":{"web":{"public":false},"custom":{"public":true}}},"variables":{"LOG_LEVEL":{"value":"info"},"OPENAI_API_KEY":{"ref":"OPENAI_API_KEY"},"PORT":{"value":"8080"}},"models":{"default":"claude-sonnet-5-5"},"ingestion":{"discussion-sweep":{"schedule":"*/15 * * * *"},"nightly-sync":{"schedule":"0 3 * * *","overlap":"replace","timeout":"90m"}},"bindings":{"knowledge":{"docs":"kb_docs_prod"}},"provisioning":{"agent":{"compute":{"cpu":"1","memory":"2Gi"},"sizing":{"mode":"fixed"}},"knowledge":{"docs":{"sizing":{"mode":"auto","min":{"memory":"512Mi"},"max":{"cpu":"2","memory":"4Gi"}}}},"ingestion":{"nightly-sync":{"compute":{"memory":"1Gi"},"sizing":{"mode":"fixed"}}}}}`,
 		"staging":    `{}`,
 	}
 	for name, want := range cases {
@@ -86,10 +84,12 @@ func TestParseRejectsInvalidDocuments(t *testing.T) {
 		{"cpu with auto", "spec: deploy/v1\nenvironments: {a: {resources: {agent: {sizing: auto, cpu: \"1\"}}}}\n", "cpu and memory need sizing fixed"},
 		{"bounds with fixed", "spec: deploy/v1\nenvironments: {a: {resources: {agent: {sizing: fixed, cpu: \"1\", max: {cpu: \"2\"}}}}}\n", "min and max need sizing auto"},
 		{"unknown resources key", "spec: deploy/v1\nenvironments: {a: {resources: {agent: {sizing: fixed, cpu: \"1\", replicas: 2}}}}\n", "field replicas not found"},
-		{"high availability on a model", "spec: deploy/v1\nenvironments: {a: {resources: {models: {m: {sizing: fixed, cpu: \"1\", high_availability: true}}}}}\n", "models.m: high_availability is available only for a knowledge entry"},
+		{"high availability on an ingestion entry", "spec: deploy/v1\nenvironments: {a: {resources: {ingestion: {sync: {sizing: fixed, cpu: \"1\", high_availability: true}}}}}\n", "ingestion.sync: high_availability is available only for a knowledge entry"},
 		{"high availability on the agent", "spec: deploy/v1\nenvironments: {a: {resources: {agent: {sizing: fixed, cpu: \"1\", high_availability: true}}}}\n", "agent: high_availability is available only for a knowledge entry"},
 		{"high availability with auto sizing", "spec: deploy/v1\nenvironments: {a: {resources: {knowledge: {docs: {sizing: auto, high_availability: true}}}}}\n", "knowledge.docs: high_availability needs sizing fixed"},
-		{"empty auto bound", "spec: deploy/v1\nenvironments: {a: {resources: {models: {m: {sizing: auto, min: {}}}}}}\n", "models.m.min sets neither cpu nor memory"},
+		{"empty auto bound", "spec: deploy/v1\nenvironments: {a: {resources: {ingestion: {sync: {sizing: auto, min: {}}}}}}\n", "ingestion.sync.min sets neither cpu nor memory"},
+		{"resources for a model", "spec: deploy/v1\nenvironments: {a: {resources: {models: {default: {sizing: auto}}}}}\n", "resources: models: a model runs on its provider and takes no resources"},
+		{"resources for an integration", "spec: deploy/v1\nenvironments: {a: {resources: {integrations: {gh: {sizing: fixed, cpu: \"1\"}}}}}\n", "resources: integrations: an integration runs on its provider and takes no resources"},
 		{"unknown overlap policy", "spec: deploy/v1\nenvironments: {a: {ingestion: {sync: {overlap: queue}}}}\n", `ingestion: sync: overlap is "queue", expected one of skip, allow, replace`},
 		{"timeout that is not a duration", "spec: deploy/v1\nenvironments: {a: {ingestion: {sync: {timeout: forever}}}}\n", `ingestion: sync: timeout "forever" is not a duration`},
 		{"zero timeout", "spec: deploy/v1\nenvironments: {a: {ingestion: {sync: {timeout: 0s}}}}\n", `timeout "0s" must be a positive whole number of seconds`},

@@ -6,11 +6,9 @@ import "fmt"
 type ComponentKind string
 
 const (
-	ComponentAgent       ComponentKind = "agent"
-	ComponentModel       ComponentKind = "model"
-	ComponentKnowledge   ComponentKind = "knowledge"
-	ComponentIntegration ComponentKind = "integration"
-	ComponentIngestion   ComponentKind = "ingestion"
+	ComponentAgent     ComponentKind = "agent"
+	ComponentKnowledge ComponentKind = "knowledge"
+	ComponentIngestion ComponentKind = "ingestion"
 )
 
 // Component represents one buildable unit extracted from an AstroSpec.
@@ -18,12 +16,12 @@ const (
 type Component struct {
 	Kind      ComponentKind // spec section this component belongs to
 	Name      string        // map key within the spec section (empty for agent)
-	ImageName string        // full image-name segment, e.g. "my-agent-integration-search"
+	ImageName string        // full image-name segment, e.g. "my-agent-knowledge-docs"
 	Build     *BuildConfig  // always non-nil (only buildable components are returned)
 }
 
 // Suffix returns a short identifier suitable for K8s job names.
-// Examples: "agent", "model-llm", "integration-search".
+// Examples: "agent", "knowledge-docs", "ingestion-sync".
 func (c Component) Suffix() string {
 	if c.Kind == ComponentAgent {
 		return "agent"
@@ -44,8 +42,7 @@ func ComponentImageName(kind ComponentKind, agentName, name string) string {
 
 // CollectComponents returns every component in the spec that has a build block.
 // Components without a build block are omitted. The returned list uses canonical
-// naming: {agent}-integration-{name} for integrations (matching the spec key),
-// {agent}-model-{name} for models, etc.
+// naming: {agent}-{kind}-{name}, such as {agent}-knowledge-{name}.
 func CollectComponents(s *AstroSpec, agentName string) []Component {
 	var out []Component
 
@@ -57,17 +54,6 @@ func CollectComponents(s *AstroSpec, agentName string) []Component {
 		})
 	}
 
-	for name, model := range s.Models {
-		if model.Container != nil && model.Container.Build != nil {
-			out = append(out, Component{
-				Kind:      ComponentModel,
-				Name:      name,
-				ImageName: ComponentImageName(ComponentModel, agentName, name),
-				Build:     model.Container.Build,
-			})
-		}
-	}
-
 	for name, knowledge := range s.Knowledge {
 		c := knowledge.ResolvedContainer()
 		if c.Build != nil {
@@ -76,17 +62,6 @@ func CollectComponents(s *AstroSpec, agentName string) []Component {
 				Name:      name,
 				ImageName: ComponentImageName(ComponentKnowledge, agentName, name),
 				Build:     c.Build,
-			})
-		}
-	}
-
-	for name, integration := range s.Integrations {
-		if integration.Container != nil && integration.Container.Build != nil {
-			out = append(out, Component{
-				Kind:      ComponentIntegration,
-				Name:      name,
-				ImageName: ComponentImageName(ComponentIntegration, agentName, name),
-				Build:     integration.Container.Build,
 			})
 		}
 	}
@@ -129,9 +104,7 @@ func TransformSpecForRegistry(specObj map[string]any, agentName string, imageRef
 		key  string
 		kind ComponentKind
 	}{
-		{"models", ComponentModel},
 		{"knowledge", ComponentKnowledge},
-		{"integrations", ComponentIntegration},
 		{"ingestion", ComponentIngestion},
 	}
 	for _, s := range sections {

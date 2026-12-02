@@ -45,13 +45,13 @@ func TestCollectComponents_AllTypes(t *testing.T) {
 	s := &AstroSpec{
 		Agent: Container{Build: &BuildConfig{Context: "."}},
 		Models: map[string]Model{
-			"llm": {Container: &ContainerConfig{Build: &BuildConfig{Context: "models/llm"}}},
+			"llm": {Provider: "anthropic"},
 		},
 		Knowledge: map[string]Knowledge{
 			"docs": {Container: &ContainerConfig{Build: &BuildConfig{Context: "knowledge/docs"}}},
 		},
 		Integrations: map[string]Integration{
-			"search": {Container: &ContainerConfig{Build: &BuildConfig{Context: "integrations/search"}}},
+			"gh": {Provider: "github"},
 		},
 		Ingestion: map[string]Ingestion{
 			"crawler": {Container: ContainerConfig{Build: &BuildConfig{Context: "ingestion/crawler"}}},
@@ -59,8 +59,8 @@ func TestCollectComponents_AllTypes(t *testing.T) {
 	}
 
 	got := CollectComponents(s, "my-agent")
-	if len(got) != 5 {
-		t.Fatalf("got %d components, want 5", len(got))
+	if len(got) != 3 {
+		t.Fatalf("got %d components %v, want 3: models and integrations run on their provider and have nothing to build", len(got), got)
 	}
 
 	byKind := map[ComponentKind]Component{}
@@ -69,11 +69,9 @@ func TestCollectComponents_AllTypes(t *testing.T) {
 	}
 
 	expect := map[ComponentKind]string{
-		ComponentAgent:       "my-agent",
-		ComponentModel:       "my-agent-model-llm",
-		ComponentKnowledge:   "my-agent-knowledge-docs",
-		ComponentIntegration: "my-agent-integration-search",
-		ComponentIngestion:   "my-agent-ingestion-crawler",
+		ComponentAgent:     "my-agent",
+		ComponentKnowledge: "my-agent-knowledge-docs",
+		ComponentIngestion: "my-agent-ingestion-crawler",
 	}
 	for kind, wantImage := range expect {
 		c, ok := byKind[kind]
@@ -87,36 +85,20 @@ func TestCollectComponents_AllTypes(t *testing.T) {
 	}
 }
 
-func TestCollectComponents_IntegrationNaming(t *testing.T) {
-	s := &AstroSpec{
-		Integrations: map[string]Integration{
-			"github": {Container: &ContainerConfig{Build: &BuildConfig{Context: "."}}},
-		},
-	}
-	got := CollectComponents(s, "my-agent")
-	if len(got) != 1 {
-		t.Fatalf("got %d components, want 1", len(got))
-	}
-	if got[0].ImageName != "my-agent-integration-github" {
-		t.Errorf("ImageName = %q, want %q (must use -integration-, not -tool-)", got[0].ImageName, "my-agent-integration-github")
-	}
-}
-
 func TestCollectComponents_MixedBuildAndImage(t *testing.T) {
 	s := &AstroSpec{
 		Agent: Container{Build: &BuildConfig{Context: "."}},
 		Models: map[string]Model{
-			"cloud":    {Provider: "anthropic"},                                                      // no build
-			"custom":   {Container: &ContainerConfig{Build: &BuildConfig{Context: "models/custom"}}}, // has build
-			"prebuilt": {Container: &ContainerConfig{Image: "prebuilt:latest"}},                      // image only
+			"cloud": {Provider: "anthropic"},
 		},
 		Knowledge: map[string]Knowledge{
-			"managed": {Provider: "qdrant"}, // provider, no build
+			"managed":  {Provider: "qdrant"},
+			"custom":   {Container: &ContainerConfig{Build: &BuildConfig{Context: "knowledge/custom"}}},
+			"prebuilt": {Container: &ContainerConfig{Image: "prebuilt:latest"}},
 		},
 	}
 	got := CollectComponents(s, "my-agent")
 
-	// Only agent + custom model should be collected
 	if len(got) != 2 {
 		t.Fatalf("got %d components, want 2", len(got))
 	}
@@ -126,7 +108,7 @@ func TestCollectComponents_MixedBuildAndImage(t *testing.T) {
 		names[i] = c.ImageName
 	}
 	sort.Strings(names)
-	if names[0] != "my-agent" || names[1] != "my-agent-model-custom" {
+	if names[0] != "my-agent" || names[1] != "my-agent-knowledge-custom" {
 		t.Errorf("unexpected components: %v", names)
 	}
 }
@@ -162,9 +144,7 @@ func TestComponentSuffix(t *testing.T) {
 		want string
 	}{
 		{Component{Kind: ComponentAgent}, "agent"},
-		{Component{Kind: ComponentModel, Name: "llm"}, "model-llm"},
 		{Component{Kind: ComponentKnowledge, Name: "docs"}, "knowledge-docs"},
-		{Component{Kind: ComponentIntegration, Name: "search"}, "integration-search"},
 		{Component{Kind: ComponentIngestion, Name: "crawler"}, "ingestion-crawler"},
 	}
 	for _, tt := range tests {
@@ -186,9 +166,7 @@ func TestComponentImageName(t *testing.T) {
 	}{
 		{ComponentAgent, "", "my-agent"},
 		{ComponentAgent, "ignored", "my-agent"}, // agent kind ignores name
-		{ComponentModel, "llm", "my-agent-model-llm"},
 		{ComponentKnowledge, "docs", "my-agent-knowledge-docs"},
-		{ComponentIntegration, "search", "my-agent-integration-search"},
 		{ComponentIngestion, "crawler", "my-agent-ingestion-crawler"},
 	}
 	for _, tt := range tests {
@@ -255,24 +233,10 @@ func TestTransformSpecForRegistry_AllSections(t *testing.T) {
 		"agent": map[string]any{
 			"build": map[string]any{"context": "."},
 		},
-		"models": map[string]any{
-			"llm": map[string]any{
-				"container": map[string]any{
-					"build": map[string]any{"context": "models/llm"},
-				},
-			},
-		},
 		"knowledge": map[string]any{
 			"docs": map[string]any{
 				"container": map[string]any{
 					"build": map[string]any{"context": "knowledge/docs"},
-				},
-			},
-		},
-		"integrations": map[string]any{
-			"search": map[string]any{
-				"container": map[string]any{
-					"build": map[string]any{"context": "integrations/search"},
 				},
 			},
 		},
@@ -299,15 +263,9 @@ func TestTransformSpecForRegistry_AllSections(t *testing.T) {
 		wantImg string
 	}{
 		{"agent", func() map[string]any { return specObj["agent"].(map[string]any) }, "r.io/my-agent:tag"},
-		{"models.llm.container", func() map[string]any {
-			return specObj["models"].(map[string]any)["llm"].(map[string]any)["container"].(map[string]any)
-		}, "r.io/my-agent-model-llm:tag"},
 		{"knowledge.docs.container", func() map[string]any {
 			return specObj["knowledge"].(map[string]any)["docs"].(map[string]any)["container"].(map[string]any)
 		}, "r.io/my-agent-knowledge-docs:tag"},
-		{"integrations.search.container", func() map[string]any {
-			return specObj["integrations"].(map[string]any)["search"].(map[string]any)["container"].(map[string]any)
-		}, "r.io/my-agent-integration-search:tag"},
 		{"ingestion.crawler.container", func() map[string]any {
 			return specObj["ingestion"].(map[string]any)["crawler"].(map[string]any)["container"].(map[string]any)
 		}, "r.io/my-agent-ingestion-crawler:tag"},
@@ -330,9 +288,7 @@ func TestTransformSpecForRegistry_AllSections(t *testing.T) {
 	expected := []string{
 		"my-agent",
 		"my-agent-ingestion-crawler",
-		"my-agent-integration-search",
 		"my-agent-knowledge-docs",
-		"my-agent-model-llm",
 	}
 	if len(calledWith) != len(expected) {
 		t.Fatalf("imageRefFn called %d times, want %d: %v", len(calledWith), len(expected), calledWith)
@@ -350,10 +306,10 @@ func TestTransformSpecForRegistry_NoBuildBlocks(t *testing.T) {
 		"agent": map[string]any{
 			"image": "prebuilt:latest",
 		},
-		"models": map[string]any{
-			"llm": map[string]any{
+		"knowledge": map[string]any{
+			"docs": map[string]any{
 				"container": map[string]any{
-					"image": "model:latest",
+					"image": "store:latest",
 				},
 			},
 		},
