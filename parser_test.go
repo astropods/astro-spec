@@ -207,49 +207,6 @@ models:
 				if llm.Provider != "anthropic" {
 					t.Errorf("Models[llm].Provider = %q, want %q", llm.Provider, "anthropic")
 				}
-				if llm.Container != nil {
-					t.Error("Models[llm].Container should be nil in provider mode")
-				}
-				// Cloud providers deploy no container.
-				if llm.DeploysContainer(s.Providers) {
-					t.Error("cloud provider model should not deploy a container")
-				}
-				if rc := llm.ResolvedContainer(); rc.Image != "" || rc.Port != 0 {
-					t.Errorf("ResolvedContainer() = %+v, want zero value for provider mode", rc)
-				}
-			},
-		},
-		{
-			name: "spec with models - container mode",
-			yaml: `
-spec: blueprint/v1
-name: test-agent
-agent:
-  image: test:latest
-models:
-  embedder:
-    container:
-      image: my-model:latest
-      port: 8000
-`,
-			wantErr: false,
-			check: func(t *testing.T, s *AstroSpec) {
-				model, ok := s.Models["embedder"]
-				if !ok {
-					t.Fatal("Models[embedder] not found")
-				}
-				if model.Provider != "" {
-					t.Errorf("Models[embedder].Provider = %q, want empty", model.Provider)
-				}
-				if model.Container == nil {
-					t.Fatal("Models[embedder].Container is nil")
-				}
-				if model.Container.Image != "my-model:latest" {
-					t.Errorf("Container.Image = %q, want %q", model.Container.Image, "my-model:latest")
-				}
-				if rc := model.ResolvedContainer(); rc.Port != 8000 {
-					t.Errorf("ResolvedContainer().Port = %d, want 8000", rc.Port)
-				}
 			},
 		},
 		{
@@ -589,10 +546,10 @@ models:
     container:
       image: my-model:latest
 `,
-			wantErr: "provider and container are mutually exclusive",
+			wantErr: `model "llm": container is not supported`,
 		},
 		{
-			name: "model with neither provider nor container",
+			name: "model without provider",
 			yaml: `
 spec: blueprint/v1
 name: test-agent
@@ -601,7 +558,7 @@ agent:
 models:
   llm: {}
 `,
-			wantErr: "either provider or container is required",
+			wantErr: `model "llm": provider is required`,
 		},
 		{
 			name: "valid model with provider",
@@ -617,7 +574,7 @@ models:
 			wantErr: "",
 		},
 		{
-			name: "tool with both provider and container",
+			name: "integration with both provider and container",
 			yaml: `
 spec: blueprint/v1
 name: test-agent
@@ -629,10 +586,10 @@ integrations:
     container:
       image: tool:latest
 `,
-			wantErr: "provider and container are mutually exclusive",
+			wantErr: `integration "gh": container is not supported`,
 		},
 		{
-			name: "tool with neither provider nor container",
+			name: "integration without provider",
 			yaml: `
 spec: blueprint/v1
 name: test-agent
@@ -641,7 +598,7 @@ agent:
 integrations:
   empty: {}
 `,
-			wantErr: "either provider or container is required",
+			wantErr: `integration "empty": provider is required`,
 		},
 		{
 			name: "custom provider without variables rejected",
@@ -699,39 +656,8 @@ agent:
 `,
 			wantErr: "image and build are mutually exclusive",
 		},
-		// Fix 2: integrations container.build must have context and dockerfile
 		{
-			name: "integration container build missing context",
-			yaml: `
-spec: blueprint/v1
-name: test-agent
-agent:
-  image: test:latest
-integrations:
-  mytool:
-    container:
-      build:
-        dockerfile: Dockerfile
-`,
-			wantErr: "integrations.mytool.container.build.context is required",
-		},
-		{
-			name: "integration container build missing dockerfile",
-			yaml: `
-spec: blueprint/v1
-name: test-agent
-agent:
-  image: test:latest
-integrations:
-  mytool:
-    container:
-      build:
-        context: .
-`,
-			wantErr: "integrations.mytool.container.build.dockerfile is required",
-		},
-		{
-			name: "integration container build valid",
+			name: "integration with only a container build rejected",
 			yaml: `
 spec: blueprint/v1
 name: test-agent
@@ -744,7 +670,22 @@ integrations:
         context: .
         dockerfile: Dockerfile
 `,
-			wantErr: "",
+			wantErr: `integration "mytool": container is not supported`,
+		},
+		{
+			name: "model with only a container image rejected",
+			yaml: `
+spec: blueprint/v1
+name: test-agent
+agent:
+  image: test:latest
+models:
+  embedder:
+    container:
+      image: my-model:latest
+      port: 8000
+`,
+			wantErr: `model "embedder": container is not supported`,
 		},
 		{
 			name: "model with both models and model rejected",
@@ -1214,6 +1155,83 @@ models:
 	}
 	if !IsGatewayModelProvider(s.Models["default"].Provider) {
 		t.Error("expected gateway provider on models.default")
+	}
+}
+
+func TestParseAndParseSpecBytes_RejectAContainerOnAModelOrIntegration(t *testing.T) {
+	tests := []struct {
+		name    string
+		body    string
+		wantErr string
+	}{
+		{
+			name: "model",
+			body: `
+models:
+  embedder:
+    container:
+      image: my-model:latest
+      port: 8000`,
+			wantErr: `model "embedder": container is not supported`,
+		},
+		{
+			name: "integration",
+			body: `
+integrations:
+  search:
+    container:
+      image: search:latest
+      port: 3000`,
+			wantErr: `integration "search": container is not supported`,
+		},
+	}
+	for _, tt := range tests {
+		data := []byte("spec: blueprint/v1\nname: test-agent\nagent:\n  image: test:latest\n" + tt.body + "\n")
+		t.Run(tt.name+"/Parse", func(t *testing.T) {
+			_, err := Parse(data)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("Parse() = %v, want an error containing %q so a container entry is not dropped silently", err, tt.wantErr)
+			}
+		})
+		t.Run(tt.name+"/ParseSpecBytes", func(t *testing.T) {
+			_, err := ParseSpecBytes(data)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("ParseSpecBytes() = %v, want an error containing %q so a container entry is not dropped silently", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestParseSpecBytes_RequiresAProviderOnAModelOrIntegration(t *testing.T) {
+	tests := []struct {
+		name    string
+		body    string
+		wantErr string
+	}{
+		{
+			name: "model",
+			body: `
+models:
+  llm:
+    models: [claude-sonnet-4-6]`,
+			wantErr: `model "llm": provider is required`,
+		},
+		{
+			name: "integration",
+			body: `
+integrations:
+  gh: {}`,
+			wantErr: `integration "gh": provider is required`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := []byte("spec: blueprint/v1\nname: test-agent\nagent:\n  image: test:latest\n" + tt.body + "\n")
+			_, err := ParseSpecBytes(data)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("ParseSpecBytes() = %v, want an error containing %q", err, tt.wantErr)
+			}
+		})
 	}
 }
 

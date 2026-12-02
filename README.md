@@ -69,9 +69,9 @@ An `AstroSpec` describes one agent and its supporting components:
 | `name`         | Unique agent name                                  |
 | `meta`         | **Deprecated — omit.** `description`/`tags` moved to the Agent Card (v1.2); `visibility` to the platform UI/API (v1.5) |
 | `agent`        | The main agent container (image or build)          |
-| `models`       | Model sidecar containers                           |
+| `models`       | Models, each served by a provider                  |
 | `knowledge`    | Knowledge store containers                         |
-| `integrations` | Integration sidecar containers                     |
+| `integrations` | Integrations, each served by a provider            |
 | `providers`    | Custom provider definitions                        |
 | `inputs`       | User-supplied inputs injected into every container |
 | `ingestion`    | Data ingestion pipelines                           |

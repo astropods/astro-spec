@@ -2,6 +2,7 @@ package spec
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -40,8 +41,38 @@ func Parse(data []byte) (*AstroSpec, error) {
 		}
 		return nil, fmt.Errorf("failed to parse spec YAML: %w", err)
 	}
+	if err := rejectContainerEntries(data); err != nil {
+		return nil, err
+	}
 
 	return &spec, nil
+}
+
+type containerProbe struct {
+	Container *yaml.Node `yaml:"container"`
+}
+
+// rejectContainerEntries fails a spec whose models or integrations declare a
+// container block, which the typed structs would otherwise drop silently.
+func rejectContainerEntries(data []byte) error {
+	var probe struct {
+		Models       map[string]containerProbe `yaml:"models"`
+		Integrations map[string]containerProbe `yaml:"integrations"`
+	}
+	if err := yaml.Unmarshal(data, &probe); err != nil {
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(probe.Models)) {
+		if probe.Models[name].Container != nil {
+			return fmt.Errorf("model %q: container is not supported; set provider to a model provider, such as anthropic or gateway", name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(probe.Integrations)) {
+		if probe.Integrations[name].Container != nil {
+			return fmt.Errorf("integration %q: container is not supported; set provider to an integration provider or a custom provider", name)
+		}
+	}
+	return nil
 }
 
 // ParseString parses the spec content from a string
@@ -68,6 +99,9 @@ func ParseSpecBytes(data []byte) (*AstroSpec, error) {
 			return nil, fmt.Errorf("failed to parse spec: the @ character in the name field must be quoted, e.g. name: \"@org/agent\"")
 		}
 		return nil, fmt.Errorf("failed to parse spec: %w", err)
+	}
+	if err := rejectContainerEntries(data); err != nil {
+		return nil, err
 	}
 
 	// Validate required fields
@@ -166,11 +200,8 @@ func ParseSpecBytes(data []byte) (*AstroSpec, error) {
 	// Validate model entries
 	usesGatewayModel := false
 	for name, m := range spec.Models {
-		if m.Provider != "" && m.Container != nil {
-			return nil, fmt.Errorf("model %q: provider and container are mutually exclusive", name)
-		}
-		if m.Provider == "" && m.Container == nil {
-			return nil, fmt.Errorf("model %q: either provider or container is required", name)
+		if m.Provider == "" {
+			return nil, fmt.Errorf("model %q: provider is required", name)
 		}
 		if len(m.Models) > 0 && m.Model != "" {
 			return nil, fmt.Errorf("model %q: models and model are mutually exclusive", name)
@@ -180,22 +211,9 @@ func ParseSpecBytes(data []byte) (*AstroSpec, error) {
 			// Gateway models declare selectable options via `models`; the deployer
 			// picks one at deploy time. A single `model` is treated as one option.
 		}
-		// Validate custom provider scope
-		if m.Provider != "" {
-			if cp, ok := spec.Providers[m.Provider]; ok {
-				if !scopeContains(cp.Scope, "models") {
-					return nil, fmt.Errorf("model %q: provider %q does not allow scope %q", name, m.Provider, "models")
-				}
-			}
-		}
-		if m.Container != nil && m.Container.Build != nil {
-			if err := validateBuildConfig(fmt.Sprintf("models.%s.container.build", name), m.Container.Build); err != nil {
-				return nil, err
-			}
-		}
-		for i, input := range m.Inputs {
-			if err := validateInput(fmt.Sprintf("models.%s.inputs[%d]", name, i), input); err != nil {
-				return nil, err
+		if cp, ok := spec.Providers[m.Provider]; ok {
+			if !scopeContains(cp.Scope, "models") {
+				return nil, fmt.Errorf("model %q: provider %q does not allow scope %q", name, m.Provider, "models")
 			}
 		}
 	}
@@ -208,28 +226,12 @@ func ParseSpecBytes(data []byte) (*AstroSpec, error) {
 
 	// Validate integration entries
 	for name, t := range spec.Integrations {
-		if t.Provider != "" && t.Container != nil {
-			return nil, fmt.Errorf("integration %q: provider and container are mutually exclusive", name)
+		if t.Provider == "" {
+			return nil, fmt.Errorf("integration %q: provider is required", name)
 		}
-		if t.Provider == "" && t.Container == nil {
-			return nil, fmt.Errorf("integration %q: either provider or container is required", name)
-		}
-		// Validate custom provider scope
-		if t.Provider != "" {
-			if cp, ok := spec.Providers[t.Provider]; ok {
-				if !scopeContains(cp.Scope, "integrations") {
-					return nil, fmt.Errorf("integration %q: provider %q does not allow scope %q", name, t.Provider, "integrations")
-				}
-			}
-		}
-		if t.Container != nil && t.Container.Build != nil {
-			if err := validateBuildConfig(fmt.Sprintf("integrations.%s.container.build", name), t.Container.Build); err != nil {
-				return nil, err
-			}
-		}
-		for i, input := range t.Inputs {
-			if err := validateInput(fmt.Sprintf("integrations.%s.inputs[%d]", name, i), input); err != nil {
-				return nil, err
+		if cp, ok := spec.Providers[t.Provider]; ok {
+			if !scopeContains(cp.Scope, "integrations") {
+				return nil, fmt.Errorf("integration %q: provider %q does not allow scope %q", name, t.Provider, "integrations")
 			}
 		}
 	}
@@ -477,19 +479,9 @@ func SecretDefaultViolations(s *AstroSpec) []string {
 	for _, inp := range s.Agent.Inputs {
 		check("agent.inputs", inp.Name, inp.Default, inp.Secret)
 	}
-	for name, m := range s.Models {
-		for _, inp := range m.Inputs {
-			check("models."+name+".inputs", inp.Name, inp.Default, inp.Secret)
-		}
-	}
 	for name, k := range s.Knowledge {
 		for _, inp := range k.Inputs {
 			check("knowledge."+name+".inputs", inp.Name, inp.Default, inp.Secret)
-		}
-	}
-	for name, t := range s.Integrations {
-		for _, inp := range t.Inputs {
-			check("tools."+name+".inputs", inp.Name, inp.Default, inp.Secret)
 		}
 	}
 	for name, ing := range s.Ingestion {

@@ -8,7 +8,7 @@ package spec
 //   8.1  Cloud providers   → {UPPER(provider)}_{suffix} injected into the agent.
 //        Duplicate entries → qualified with entry name; primary also gets bare key.
 //   8.2  Self-hosted providers → {EnvPrefix}_{HOST/PORT/URL} injected into the agent.
-//   8.3  Container-mode entries → {SECTION}_{UPPER(name)}_{HOST/PORT/URL}.
+//   8.3  Container-mode knowledge → KNOWLEDGE_{UPPER(name)}_{HOST/PORT/URL}.
 //   8.4  Inputs → name used directly as env var key in the target container.
 //        Top-level inputs → all containers. Component inputs → their container only.
 //   8.5  Name sanitization: lower → replace -, _ and . with _ → strip non-alnum → upper.
@@ -69,7 +69,7 @@ func SanitizeDBName(name string) string {
 
 // ConnectionAddress holds the resolved connection details for a single component.
 // Values may be concrete strings (docker DNS, k8s service DNS) or placeholder
-// references (e.g. "${models.llm.host}") for deferred resolution.
+// references (e.g. "${knowledge.docs.host}") for deferred resolution.
 type ConnectionAddress struct {
 	Host string
 	Port string
@@ -80,11 +80,9 @@ type ConnectionAddress struct {
 
 // EnvResult holds the computed env var maps for every container.
 type EnvResult struct {
-	Agent        map[string]string
-	Models       map[string]map[string]string
-	Knowledge    map[string]map[string]string
-	Integrations map[string]map[string]string
-	Ingestion    map[string]map[string]string
+	Agent     map[string]string
+	Knowledge map[string]map[string]string
+	Ingestion map[string]map[string]string
 }
 
 // CredentialMeta describes one required credential.
@@ -100,7 +98,7 @@ type CredentialMeta struct {
 // ResolveEnvVars computes the complete env var injection for all containers in a spec.
 //
 // Parameters:
-//   - addrs: maps "models.{name}", "knowledge.{name}", "tools.{name}" to connection
+//   - addrs: maps "knowledge.{name}" to connection
 //     details. Values may be concrete strings or deferred placeholders.
 //   - credentials: maps credential key → value (cloud + custom-provider secrets).
 //   - inputValues: maps input name → user-supplied value (falls back to Input.Default).
@@ -108,17 +106,13 @@ type CredentialMeta struct {
 // Returns an EnvResult with one map per container.
 func ResolveEnvVars(s *AstroSpec, addrs map[string]ConnectionAddress, credentials, inputValues map[string]string) EnvResult {
 	res := EnvResult{
-		Agent:        make(map[string]string),
-		Models:       make(map[string]map[string]string),
-		Knowledge:    make(map[string]map[string]string),
-		Integrations: make(map[string]map[string]string),
-		Ingestion:    make(map[string]map[string]string),
+		Agent:     make(map[string]string),
+		Knowledge: make(map[string]map[string]string),
+		Ingestion: make(map[string]map[string]string),
 	}
 
 	// §8.1 / §8.2 / §8.3 — connection wiring into agent
-	resolveModelConnections(s, addrs, res.Agent)
 	resolveKnowledgeConnections(s, addrs, res.Agent)
-	resolveIntegrationConnections(s, addrs, res.Agent)
 
 	// §8.1 — credentials (cloud + custom provider secrets) into agent
 	for k, v := range credentials {
@@ -132,14 +126,8 @@ func ResolveEnvVars(s *AstroSpec, addrs map[string]ConnectionAddress, credential
 			continue
 		}
 		res.Agent[inp.Name] = v
-		for name := range s.Models {
-			ensureComponentMap(res.Models, name)[inp.Name] = v
-		}
 		for name := range s.Knowledge {
 			ensureComponentMap(res.Knowledge, name)[inp.Name] = v
-		}
-		for name := range s.Integrations {
-			ensureComponentMap(res.Integrations, name)[inp.Name] = v
 		}
 		for name := range s.Ingestion {
 			ensureComponentMap(res.Ingestion, name)[inp.Name] = v
@@ -154,24 +142,10 @@ func ResolveEnvVars(s *AstroSpec, addrs map[string]ConnectionAddress, credential
 	}
 
 	// §8.4 — component-specific inputs
-	for name, model := range s.Models {
-		for _, inp := range model.Inputs {
-			if v := resolveInputValue(inp, inputValues); v != "" {
-				ensureComponentMap(res.Models, name)[inp.Name] = v
-			}
-		}
-	}
 	for name, k := range s.Knowledge {
 		for _, inp := range k.Inputs {
 			if v := resolveInputValue(inp, inputValues); v != "" {
 				ensureComponentMap(res.Knowledge, name)[inp.Name] = v
-			}
-		}
-	}
-	for name, t := range s.Integrations {
-		for _, inp := range t.Inputs {
-			if v := resolveInputValue(inp, inputValues); v != "" {
-				ensureComponentMap(res.Integrations, name)[inp.Name] = v
 			}
 		}
 	}
@@ -208,22 +182,20 @@ func CloudCredentialKeys(s *AstroSpec) map[string]CredentialMeta {
 	groups := make(map[string][]cloudEntry) // provider → entries
 
 	for name, m := range s.Models {
-		if m.IsProviderMode() {
-			// Note: managed providers (Managed: true) DO emit credential env-var
-			// names. `Managed: true` means "the platform supplies the value", not
-			// "no env var name exists". The validator and resolver-value paths
-			// skip the "user must supply" requirement separately.
-			// Skip custom-only providers (not builtin cloud). When a provider is
-			// both in s.Providers AND a builtin cloud provider, the cloud path wins.
-			if _, isCustom := s.Providers[m.Provider]; isCustom {
-				if _, isCloud := GetCloudModelCredentials(m.Provider); !isCloud {
-					continue
-				}
+		// Note: managed providers (Managed: true) DO emit credential env-var
+		// names. `Managed: true` means "the platform supplies the value", not
+		// "no env var name exists". The validator and resolver-value paths
+		// skip the "user must supply" requirement separately.
+		// Skip custom-only providers (not builtin cloud). When a provider is
+		// both in s.Providers AND a builtin cloud provider, the cloud path wins.
+		if _, isCustom := s.Providers[m.Provider]; isCustom {
+			if _, isCloud := GetCloudModelCredentials(m.Provider); !isCloud {
+				continue
 			}
-			if suffixes, ok := GetCloudModelCredentials(m.Provider); ok {
-				p := strings.ToLower(m.Provider)
-				groups[p] = append(groups[p], cloudEntry{name, p, "model", suffixes})
-			}
+		}
+		if suffixes, ok := GetCloudModelCredentials(m.Provider); ok {
+			p := strings.ToLower(m.Provider)
+			groups[p] = append(groups[p], cloudEntry{name, p, "model", suffixes})
 		}
 	}
 	for name, k := range s.Knowledge {
@@ -243,19 +215,17 @@ func CloudCredentialKeys(s *AstroSpec) map[string]CredentialMeta {
 		}
 	}
 	for name, t := range s.Integrations {
-		if t.IsProviderMode() {
-			if IsManagedProvider("integrations", t.Provider) {
+		if IsManagedProvider("integrations", t.Provider) {
+			continue
+		}
+		if _, isCustom := s.Providers[t.Provider]; isCustom {
+			if _, isCloud := GetCloudIntegrationCredentials(t.Provider); !isCloud {
 				continue
 			}
-			if _, isCustom := s.Providers[t.Provider]; isCustom {
-				if _, isCloud := GetCloudIntegrationCredentials(t.Provider); !isCloud {
-					continue
-				}
-			}
-			if suffixes, ok := GetCloudIntegrationCredentials(t.Provider); ok {
-				p := strings.ToLower(t.Provider)
-				groups[p] = append(groups[p], cloudEntry{name, p, "integration", suffixes})
-			}
+		}
+		if suffixes, ok := GetCloudIntegrationCredentials(t.Provider); ok {
+			p := strings.ToLower(t.Provider)
+			groups[p] = append(groups[p], cloudEntry{name, p, "integration", suffixes})
 		}
 	}
 
@@ -417,9 +387,7 @@ func CustomProviderVariableKeys(s *AstroSpec) map[string]ProviderVariable {
 // Credential and input keys are NOT included — use CloudCredentialKeys for those.
 func AgentConnectionKeys(s *AstroSpec, addrs map[string]ConnectionAddress) map[string]string {
 	result := make(map[string]string)
-	resolveModelConnections(s, addrs, result)
 	resolveKnowledgeConnections(s, addrs, result)
-	resolveIntegrationConnections(s, addrs, result)
 	return result
 }
 
@@ -427,7 +395,7 @@ func AgentConnectionKeys(s *AstroSpec, addrs map[string]ConnectionAddress) map[s
 // contributes to the agent's environment, correctly handling duplicate-provider
 // naming by evaluating within the full spec context.
 //
-// section must be "models", "knowledge", or "integrations". entryName is the map key.
+// section must be "knowledge". entryName is the map key.
 // Only connection keys are returned.
 func AgentKeysForComponent(s *AstroSpec, section, entryName string) []string {
 	const sentinel = "\x00SENTINEL\x00"
@@ -492,13 +460,6 @@ func AllAgentAutoEnvKeys(s *AstroSpec) map[string]AgentEnvMeta {
 // connectionKeySource returns the provider name and section category for a
 // connection env var key by matching against the spec's self-hosted components.
 func connectionKeySource(s *AstroSpec, key string) (provider, category string) {
-	for name := range s.Models {
-		// §8.3 container-mode model. Provider-mode models are cloud/custom and
-		// contribute no connection keys.
-		if strings.HasPrefix(key, "MODEL_"+SanitizeEnvName(name)+"_") {
-			return name, "model"
-		}
-	}
 	for name, k := range s.Knowledge {
 		if p, ok := LookupBuiltin("knowledge", k.Provider); ok && p.EnvPrefix != "" {
 			if strings.HasPrefix(key, p.EnvPrefix+"_") {
@@ -510,42 +471,10 @@ func connectionKeySource(s *AstroSpec, key string) (provider, category string) {
 			return name, "knowledge"
 		}
 	}
-	for name, t := range s.Integrations {
-		if strings.HasPrefix(key, "INTEGRATION_"+SanitizeEnvName(name)+"_") {
-			prov := t.Provider
-			if prov == "" {
-				prov = name
-			}
-			return prov, "integration"
-		}
-	}
 	return "", ""
 }
 
 // ─── Internal connection resolution ──────────────────────────────────────────
-
-// resolveModelConnections applies §8.3 (container) rules for all model entries
-// into dst. Provider-mode models are cloud (credentials only) or custom, so they
-// deploy no container and contribute no connection wiring.
-func resolveModelConnections(s *AstroSpec, addrs map[string]ConnectionAddress, dst map[string]string) {
-	if len(s.Models) == 0 {
-		return
-	}
-
-	for _, name := range sortedKeys(s.Models) {
-		model := s.Models[name]
-		if !model.DeploysContainer(s.Providers) {
-			continue // cloud or custom provider — no connection wiring
-		}
-		addr := addrs["models."+name]
-
-		// §8.3 — container-mode model.
-		prefix := "MODEL_" + SanitizeEnvName(name)
-		dst[prefix+"_HOST"] = addr.Host
-		dst[prefix+"_PORT"] = addr.Port
-		dst[prefix+"_URL"] = addr.URL
-	}
-}
 
 // resolveKnowledgeConnections applies §8.2 (self-hosted) and §8.3 (container) rules
 // for all knowledge entries into dst.
@@ -602,20 +531,6 @@ func resolveKnowledgeConnections(s *AstroSpec, addrs map[string]ConnectionAddres
 		prefix := "KNOWLEDGE_" + SanitizeEnvName(name)
 		dst[prefix+"_HOST"] = addr.Host
 		dst[prefix+"_PORT"] = addr.Port
-	}
-}
-
-// resolveIntegrationConnections applies §8.3 rules for all container-mode tool entries.
-func resolveIntegrationConnections(s *AstroSpec, addrs map[string]ConnectionAddress, dst map[string]string) {
-	for name, t := range s.Integrations {
-		if !t.DeploysContainer(s.Providers) {
-			continue // cloud or custom provider — no connection wiring
-		}
-		addr := addrs["integrations."+name]
-		prefix := "INTEGRATION_" + SanitizeEnvName(name)
-		dst[prefix+"_HOST"] = addr.Host
-		dst[prefix+"_PORT"] = addr.Port
-		dst[prefix+"_URL"] = addr.URL
 	}
 }
 

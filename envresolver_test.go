@@ -395,7 +395,7 @@ func TestCustomProviderVariableKeys(t *testing.T) {
 		},
 		{
 			name:         "unreferenced provider produces no keys",
-			integrations: map[string]Integration{"search": {Container: &ContainerConfig{Image: "s:1"}}},
+			integrations: map[string]Integration{"gh": {Provider: "github"}},
 			want:         map[string]bool{},
 		},
 	}
@@ -1031,40 +1031,6 @@ func TestAgentConnectionKeys_DuplicateSelfHostedKnowledgeProvider(t *testing.T) 
 
 // ─── §8.3 Container-mode connection wiring ───────────────────────────────────
 
-func TestAgentConnectionKeys_ContainerModeModel(t *testing.T) {
-	s := &AstroSpec{
-		Name:  "agent",
-		Agent: Container{Image: "a:1"},
-		Models: map[string]Model{
-			"embedder": {Container: &ContainerConfig{Image: "embed:latest", Port: 8000}},
-		},
-	}
-	addrs := map[string]ConnectionAddress{
-		"models.embedder": {Host: "model-embedder", Port: "8000", URL: "http://model-embedder:8000"},
-	}
-	env := AgentConnectionKeys(s, addrs)
-
-	assertEnv(t, env, "MODEL_EMBEDDER_HOST", "model-embedder")
-	assertEnv(t, env, "MODEL_EMBEDDER_PORT", "8000")
-	assertEnv(t, env, "MODEL_EMBEDDER_URL", "http://model-embedder:8000")
-}
-
-func TestAgentConnectionKeys_ContainerModeModel_NameSanitized(t *testing.T) {
-	// Entry name "my_embedder" → key prefix "MODEL_MY_EMBEDDER_*"
-	s := &AstroSpec{
-		Name:  "agent",
-		Agent: Container{Image: "a:1"},
-		Models: map[string]Model{
-			"my_embedder": {Container: &ContainerConfig{Image: "embed:latest", Port: 8000}},
-		},
-	}
-	addrs := map[string]ConnectionAddress{
-		"models.my_embedder": {Host: "model-my-embedder", Port: "8000", URL: "http://model-my-embedder:8000"},
-	}
-	env := AgentConnectionKeys(s, addrs)
-	assertEnv(t, env, "MODEL_MY_EMBEDDER_HOST", "model-my-embedder")
-}
-
 func TestAgentConnectionKeys_ContainerModeKnowledge(t *testing.T) {
 	s := &AstroSpec{
 		Name:  "agent",
@@ -1085,23 +1051,6 @@ func TestAgentConnectionKeys_ContainerModeKnowledge(t *testing.T) {
 	}
 }
 
-func TestAgentConnectionKeys_ContainerModeTool(t *testing.T) {
-	s := &AstroSpec{
-		Name:  "agent",
-		Agent: Container{Image: "a:1"},
-		Integrations: map[string]Integration{
-			"search": {Container: &ContainerConfig{Image: "search:latest", Port: 3000}},
-		},
-	}
-	addrs := map[string]ConnectionAddress{
-		"integrations.search": {Host: "integration-search", Port: "3000", URL: "http://integration-search:3000"},
-	}
-	env := AgentConnectionKeys(s, addrs)
-	assertEnv(t, env, "INTEGRATION_SEARCH_HOST", "integration-search")
-	assertEnv(t, env, "INTEGRATION_SEARCH_PORT", "3000")
-	assertEnv(t, env, "INTEGRATION_SEARCH_URL", "http://integration-search:3000")
-}
-
 func TestAgentConnectionKeys_CloudProviderSkipped(t *testing.T) {
 	// Cloud model, knowledge, and tool providers produce no connection keys.
 	s := &AstroSpec{
@@ -1120,6 +1069,20 @@ func TestAgentConnectionKeys_CloudProviderSkipped(t *testing.T) {
 	env := AgentConnectionKeys(s, nil)
 	if len(env) != 0 {
 		t.Errorf("cloud-only providers should produce no connection keys, got %v", env)
+	}
+}
+
+func TestAgentConnectionKeys_NonCloudIntegrationProviderProducesNoConnectionKeys(t *testing.T) {
+	s := &AstroSpec{
+		Name:  "agent",
+		Agent: Container{Image: "a:1"},
+		Integrations: map[string]Integration{
+			"scraper": {Provider: "browserbase"},
+		},
+	}
+	env := AgentConnectionKeys(s, nil)
+	if len(env) != 0 {
+		t.Errorf("an integration runs on its provider and deploys no container, so it gets no connection keys; got %v", env)
 	}
 }
 
@@ -1153,9 +1116,6 @@ func TestResolveEnvVars_TopLevelInputs(t *testing.T) {
 		Inputs: map[string]Input{
 			"LOG_LEVEL": {Name: "LOG_LEVEL", Datatype: "string", Default: "info"},
 		},
-		Models: map[string]Model{
-			"llm": {Provider: "anthropic"},
-		},
 		Knowledge: map[string]Knowledge{
 			"docs": {Provider: "qdrant"},
 		},
@@ -1166,7 +1126,6 @@ func TestResolveEnvVars_TopLevelInputs(t *testing.T) {
 	res := ResolveEnvVars(s, nil, nil, nil)
 
 	assertEnv(t, res.Agent, "LOG_LEVEL", "info")
-	assertEnv(t, res.Models["llm"], "LOG_LEVEL", "info")
 	assertEnv(t, res.Knowledge["docs"], "LOG_LEVEL", "info")
 	assertEnv(t, res.Ingestion["sync"], "LOG_LEVEL", "info")
 }
@@ -1208,34 +1167,14 @@ func TestResolveEnvVars_AgentInputs(t *testing.T) {
 				{Name: "LOG_LEVEL", Datatype: "string", Default: "warn"},
 			},
 		},
-		Models: map[string]Model{
-			"llm": {Provider: "anthropic"},
+		Knowledge: map[string]Knowledge{
+			"docs": {Provider: "qdrant"},
 		},
 	}
 	res := ResolveEnvVars(s, nil, nil, nil)
 	assertEnv(t, res.Agent, "LOG_LEVEL", "warn")
-	if _, ok := res.Models["llm"]["LOG_LEVEL"]; ok {
-		t.Error("agent-specific input must not appear in model container")
-	}
-}
-
-func TestResolveEnvVars_ModelInputs(t *testing.T) {
-	s := &AstroSpec{
-		Name:  "agent",
-		Agent: Container{Image: "a:1"},
-		Models: map[string]Model{
-			"llm": {
-				Provider: "anthropic",
-				Inputs: []Input{
-					{Name: "BATCH_SIZE", Datatype: "number", Default: "32"},
-				},
-			},
-		},
-	}
-	res := ResolveEnvVars(s, nil, nil, nil)
-	assertEnv(t, res.Models["llm"], "BATCH_SIZE", "32")
-	if _, ok := res.Agent["BATCH_SIZE"]; ok {
-		t.Error("model-specific input must not appear in agent container")
+	if _, ok := res.Knowledge["docs"]["LOG_LEVEL"]; ok {
+		t.Error("agent-specific input must not appear in knowledge container")
 	}
 }
 
@@ -1256,26 +1195,6 @@ func TestResolveEnvVars_KnowledgeInputs(t *testing.T) {
 	assertEnv(t, res.Knowledge["docs"], "COLLECTION_NAME", "embeddings")
 	if _, ok := res.Agent["COLLECTION_NAME"]; ok {
 		t.Error("knowledge-specific input must not appear in agent container")
-	}
-}
-
-func TestResolveEnvVars_IntegrationInputs(t *testing.T) {
-	s := &AstroSpec{
-		Name:  "agent",
-		Agent: Container{Image: "a:1"},
-		Integrations: map[string]Integration{
-			"search": {
-				Container: &ContainerConfig{Image: "search:latest", Port: 3000},
-				Inputs: []Input{
-					{Name: "RESULT_LIMIT", Datatype: "number", Default: "10"},
-				},
-			},
-		},
-	}
-	res := ResolveEnvVars(s, nil, nil, nil)
-	assertEnv(t, res.Integrations["search"], "RESULT_LIMIT", "10")
-	if _, ok := res.Agent["RESULT_LIMIT"]; ok {
-		t.Error("integration-specific input must not appear in agent container")
 	}
 }
 
@@ -1301,42 +1220,36 @@ func TestResolveEnvVars_IngestionInputs(t *testing.T) {
 }
 
 func TestResolveEnvVars_InputScopeIsolation(t *testing.T) {
-	// Each component type must only receive inputs declared for it.
-	// (No cross-contamination between model, knowledge, tool, ingestion inputs.)
 	s := &AstroSpec{
 		Name:  "agent",
 		Agent: Container{Image: "a:1"},
-		Models: map[string]Model{
-			"llm": {Provider: "anthropic", Inputs: []Input{{Name: "MODEL_FLAG", Datatype: "string", Default: "x"}}},
-		},
 		Knowledge: map[string]Knowledge{
 			"docs": {Provider: "qdrant", Inputs: []Input{{Name: "K_FLAG", Datatype: "string", Default: "y"}}},
 		},
-		Integrations: map[string]Integration{
-			"srch": {Container: &ContainerConfig{Image: "s:1"}, Inputs: []Input{{Name: "TOOL_FLAG", Datatype: "string", Default: "z"}}},
+		Ingestion: map[string]Ingestion{
+			"sync": {
+				Container: ContainerConfig{Image: "sync:latest"},
+				Trigger:   IngestionTrigger{Type: "schedule"},
+				Inputs:    []Input{{Name: "I_FLAG", Datatype: "string", Default: "z"}},
+			},
 		},
 	}
 	res := ResolveEnvVars(s, nil, nil, nil)
 
-	// model input only in model container
-	assertEnv(t, res.Models["llm"], "MODEL_FLAG", "x")
-	if _, ok := res.Knowledge["docs"]["MODEL_FLAG"]; ok {
-		t.Error("model input leaked into knowledge container")
-	}
-	if _, ok := res.Integrations["srch"]["MODEL_FLAG"]; ok {
-		t.Error("model input leaked into integration container")
-	}
-
-	// knowledge input only in knowledge container
 	assertEnv(t, res.Knowledge["docs"], "K_FLAG", "y")
-	if _, ok := res.Models["llm"]["K_FLAG"]; ok {
-		t.Error("knowledge input leaked into model container")
+	if _, ok := res.Ingestion["sync"]["K_FLAG"]; ok {
+		t.Error("knowledge input leaked into ingestion container")
+	}
+	if _, ok := res.Agent["K_FLAG"]; ok {
+		t.Error("knowledge input leaked into agent container")
 	}
 
-	// integration input only in integration container
-	assertEnv(t, res.Integrations["srch"], "TOOL_FLAG", "z")
-	if _, ok := res.Models["llm"]["TOOL_FLAG"]; ok {
-		t.Error("integration input leaked into model container")
+	assertEnv(t, res.Ingestion["sync"], "I_FLAG", "z")
+	if _, ok := res.Knowledge["docs"]["I_FLAG"]; ok {
+		t.Error("ingestion input leaked into knowledge container")
+	}
+	if _, ok := res.Agent["I_FLAG"]; ok {
+		t.Error("ingestion input leaked into agent container")
 	}
 }
 
@@ -1355,16 +1268,15 @@ func TestResolveEnvVars_FullSpec(t *testing.T) {
 			"ALLOWED_ORIGINS": {Name: "ALLOWED_ORIGINS", Datatype: "string", Default: "http://localhost"},
 		},
 		Models: map[string]Model{
-			"embedder":  {Container: &ContainerConfig{Image: "embed:latest", Port: 8000}},
 			"anthropic": {Provider: "anthropic"},
 		},
 		Knowledge: map[string]Knowledge{
-			"docs":  {Provider: "qdrant"},
-			"cache": {Provider: "redis"},
+			"docs":   {Provider: "qdrant"},
+			"cache":  {Provider: "redis"},
+			"custom": {Container: &ContainerConfig{Image: "mydb:latest", Port: 5432}},
 		},
 		Integrations: map[string]Integration{
 			"github": {Provider: "github"},
-			"search": {Container: &ContainerConfig{Image: "search:latest", Port: 3000}},
 		},
 		Providers: map[string]CustomProvider{
 			"my-jira": {Scope: []string{"integrations"}, Variables: []Input{
@@ -1374,10 +1286,9 @@ func TestResolveEnvVars_FullSpec(t *testing.T) {
 	}
 
 	addrs := map[string]ConnectionAddress{
-		"models.embedder":     {Host: "model-embedder", Port: "8000", URL: "http://model-embedder:8000"},
-		"knowledge.docs":      {Host: "knowledge-docs", Port: "6333", URL: "http://knowledge-docs:6333"},
-		"knowledge.cache":     {Host: "knowledge-cache", Port: "6379"},
-		"integrations.search": {Host: "integration-search", Port: "3000", URL: "http://integration-search:3000"},
+		"knowledge.docs":   {Host: "knowledge-docs", Port: "6333", URL: "http://knowledge-docs:6333"},
+		"knowledge.cache":  {Host: "knowledge-cache", Port: "6379"},
+		"knowledge.custom": {Host: "knowledge-custom", Port: "5432"},
 	}
 	creds := map[string]string{
 		"ANTHROPIC_API_KEY": "sk-ant-test",
@@ -1386,18 +1297,14 @@ func TestResolveEnvVars_FullSpec(t *testing.T) {
 
 	res := ResolveEnvVars(s, addrs, creds, nil)
 
-	// Container-mode model connections
-	assertEnv(t, res.Agent, "MODEL_EMBEDDER_HOST", "model-embedder")
-	assertEnv(t, res.Agent, "MODEL_EMBEDDER_URL", "http://model-embedder:8000")
-
 	// Self-hosted knowledge connections
 	assertEnv(t, res.Agent, "QDRANT_HOST", "knowledge-docs")
 	assertEnv(t, res.Agent, "QDRANT_URL", "http://knowledge-docs:6333")
 	assertEnv(t, res.Agent, "REDIS_HOST", "knowledge-cache")
 
-	// Container-mode integration connections
-	assertEnv(t, res.Agent, "INTEGRATION_SEARCH_HOST", "integration-search")
-	assertEnv(t, res.Agent, "INTEGRATION_SEARCH_URL", "http://integration-search:3000")
+	// Container-mode knowledge connections
+	assertEnv(t, res.Agent, "KNOWLEDGE_CUSTOM_HOST", "knowledge-custom")
+	assertEnv(t, res.Agent, "KNOWLEDGE_CUSTOM_PORT", "5432")
 
 	// Cloud credentials
 	assertEnv(t, res.Agent, "ANTHROPIC_API_KEY", "sk-ant-test")
@@ -1408,13 +1315,12 @@ func TestResolveEnvVars_FullSpec(t *testing.T) {
 	assertEnv(t, res.Agent, "ALLOWED_ORIGINS", "http://localhost")
 
 	// Top-level input in all containers
-	assertEnv(t, res.Models["embedder"], "ALLOWED_ORIGINS", "http://localhost")
 	assertEnv(t, res.Knowledge["docs"], "ALLOWED_ORIGINS", "http://localhost")
-	assertEnv(t, res.Integrations["search"], "ALLOWED_ORIGINS", "http://localhost")
+	assertEnv(t, res.Knowledge["custom"], "ALLOWED_ORIGINS", "http://localhost")
 
 	// Agent-specific input not in other containers
-	if _, ok := res.Models["embedder"]["LOG_LEVEL"]; ok {
-		t.Error("agent input LOG_LEVEL must not appear in model container")
+	if _, ok := res.Knowledge["custom"]["LOG_LEVEL"]; ok {
+		t.Error("agent input LOG_LEVEL must not appear in knowledge container")
 	}
 
 	// Cloud model/tool providers produce no connection keys
@@ -1448,7 +1354,7 @@ func TestResolveEnvVars_CredentialsWiredIntoAgent(t *testing.T) {
 	res := ResolveEnvVars(s, nil, creds, nil)
 	assertEnv(t, res.Agent, "MY_API_KEY", "secret123")
 	// Credentials must not leak into other (non-existent) containers.
-	if len(res.Models) != 0 || len(res.Knowledge) != 0 {
+	if len(res.Knowledge) != 0 || len(res.Ingestion) != 0 {
 		t.Error("credential must not create phantom component entries")
 	}
 }
@@ -1460,52 +1366,22 @@ func TestAgentConnectionKeys_DeferredPlaceholders(t *testing.T) {
 	s := &AstroSpec{
 		Name:  "agent",
 		Agent: Container{Image: "a:1"},
-		Models: map[string]Model{
-			"llm": {Container: &ContainerConfig{Image: "m:1", Port: 8000}},
+		Knowledge: map[string]Knowledge{
+			"docs": {Container: &ContainerConfig{Image: "mydb:1", Port: 5432}},
 		},
 	}
 	addrs := map[string]ConnectionAddress{
-		"models.llm": {
-			Host: "${models.llm.host}",
-			Port: "${models.llm.port}",
-			URL:  "${models.llm.url}",
+		"knowledge.docs": {
+			Host: "${knowledge.docs.host}",
+			Port: "${knowledge.docs.port}",
 		},
 	}
 	env := AgentConnectionKeys(s, addrs)
-	assertEnv(t, env, "MODEL_LLM_HOST", "${models.llm.host}")
-	assertEnv(t, env, "MODEL_LLM_PORT", "${models.llm.port}")
-	assertEnv(t, env, "MODEL_LLM_URL", "${models.llm.url}")
+	assertEnv(t, env, "KNOWLEDGE_DOCS_HOST", "${knowledge.docs.host}")
+	assertEnv(t, env, "KNOWLEDGE_DOCS_PORT", "${knowledge.docs.port}")
 }
 
 // ─── connectionKeySource / AllAgentAutoEnvKeys ───────────────────────────────
-
-func TestAllAgentAutoEnvKeys_ContainerModeModel(t *testing.T) {
-	s := &AstroSpec{
-		Name:  "agent",
-		Agent: Container{Image: "a:1"},
-		Models: map[string]Model{
-			"embedder": {Container: &ContainerConfig{Image: "embed:1", Port: 8000}},
-		},
-	}
-	meta := AllAgentAutoEnvKeys(s)
-
-	for _, key := range []string{"MODEL_EMBEDDER_HOST", "MODEL_EMBEDDER_PORT", "MODEL_EMBEDDER_URL"} {
-		assertAutoEnvMeta(t, meta, key, "connection", "embedder", "model")
-	}
-}
-
-func TestAllAgentAutoEnvKeys_ContainerModeModel_NameUsedAsProvider(t *testing.T) {
-	// Sanitized entry name feeds the provider field, not a builtin provider string.
-	s := &AstroSpec{
-		Name:  "agent",
-		Agent: Container{Image: "a:1"},
-		Models: map[string]Model{
-			"my_embed": {Container: &ContainerConfig{Image: "embed:1", Port: 8000}},
-		},
-	}
-	meta := AllAgentAutoEnvKeys(s)
-	assertAutoEnvMeta(t, meta, "MODEL_MY_EMBED_HOST", "connection", "my_embed", "model")
-}
 
 func TestAllAgentAutoEnvKeys_SelfHostedKnowledge(t *testing.T) {
 	s := &AstroSpec{
@@ -1534,38 +1410,6 @@ func TestAllAgentAutoEnvKeys_ContainerModeKnowledge(t *testing.T) {
 
 	for _, key := range []string{"KNOWLEDGE_CUSTOM_HOST", "KNOWLEDGE_CUSTOM_PORT"} {
 		assertAutoEnvMeta(t, meta, key, "connection", "custom", "knowledge")
-	}
-}
-
-func TestAllAgentAutoEnvKeys_ContainerModeTool_NoProvider(t *testing.T) {
-	// Tool with only a Container field — entry name is used as provider.
-	s := &AstroSpec{
-		Name:  "agent",
-		Agent: Container{Image: "a:1"},
-		Integrations: map[string]Integration{
-			"search": {Container: &ContainerConfig{Image: "search:1", Port: 3000}},
-		},
-	}
-	meta := AllAgentAutoEnvKeys(s)
-
-	for _, key := range []string{"INTEGRATION_SEARCH_HOST", "INTEGRATION_SEARCH_PORT", "INTEGRATION_SEARCH_URL"} {
-		assertAutoEnvMeta(t, meta, key, "connection", "search", "integration")
-	}
-}
-
-func TestAllAgentAutoEnvKeys_ContainerModeTool_WithProvider(t *testing.T) {
-	// Tool referencing a non-cloud, non-custom provider — t.Provider is used.
-	s := &AstroSpec{
-		Name:  "agent",
-		Agent: Container{Image: "a:1"},
-		Integrations: map[string]Integration{
-			"scraper": {Provider: "browserbase"},
-		},
-	}
-	meta := AllAgentAutoEnvKeys(s)
-
-	for _, key := range []string{"INTEGRATION_SCRAPER_HOST", "INTEGRATION_SCRAPER_PORT", "INTEGRATION_SCRAPER_URL"} {
-		assertAutoEnvMeta(t, meta, key, "connection", "browserbase", "integration")
 	}
 }
 
@@ -1600,15 +1444,13 @@ func TestAllAgentAutoEnvKeys_NoEmptyProviderOrCategory(t *testing.T) {
 		Name:  "agent",
 		Agent: Container{Image: "a:1"},
 		Models: map[string]Model{
-			"llm":      {Provider: "anthropic", Models: []string{"claude-sonnet-4-6"}},
-			"embedder": {Container: &ContainerConfig{Image: "embed:1", Port: 8000}},
+			"llm": {Provider: "anthropic", Models: []string{"claude-sonnet-4-6"}},
 		},
 		Knowledge: map[string]Knowledge{
 			"docs":   {Provider: "qdrant"},
 			"custom": {Container: &ContainerConfig{Image: "mydb:1", Port: 5432}},
 		},
 		Integrations: map[string]Integration{
-			"search":  {Container: &ContainerConfig{Image: "search:1", Port: 3000}},
 			"scraper": {Provider: "browserbase"},
 		},
 	}
