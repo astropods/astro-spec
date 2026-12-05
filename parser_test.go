@@ -1479,6 +1479,26 @@ agent:
 			wantErr: "spec version is required",
 		},
 		{
+			name: "outdated spec version",
+			yaml: `
+spec: package/v1
+name: weekly-digest
+agent:
+  image: test:latest
+`,
+			wantErr: `spec version "package/v1" is not supported, use blueprint/v1`,
+		},
+		{
+			name: "unknown spec version",
+			yaml: `
+spec: astro/v1
+name: weekly-digest
+agent:
+  image: test:latest
+`,
+			wantErr: `spec version "astro/v1" is not supported, use blueprint/v1`,
+		},
+		{
 			name: "missing name",
 			yaml: `
 spec: blueprint/v1

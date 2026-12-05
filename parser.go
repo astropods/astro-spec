@@ -108,6 +108,9 @@ func ParseSpecBytes(data []byte) (*AstroSpec, error) {
 	if spec.Spec == "" {
 		return nil, fmt.Errorf("spec version is required")
 	}
+	if !IsKnownSpecVersion(spec.Spec) {
+		return nil, fmt.Errorf("spec version %q is not supported, use %s", spec.Spec, strings.Join(KnownSpecVersions, " or "))
+	}
 	if spec.Name == "" {
 		return nil, fmt.Errorf("agent name is required")
 	}

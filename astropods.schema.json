@@ -4,6 +4,9 @@
   "properties": {
     "spec": {
       "type": "string",
+      "enum": [
+        "blueprint/v1"
+      ],
       "description": "Spec version. Current is blueprint/v1"
     },
     "name": {
