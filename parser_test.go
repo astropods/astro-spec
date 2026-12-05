@@ -1351,6 +1351,35 @@ func TestDeprecationWarnings_AIGatewayBoolean(t *testing.T) {
 	}
 }
 
+func TestUnsupportedSpecVersionParsesAndWarns(t *testing.T) {
+	for _, tt := range []struct {
+		version string
+		warn    bool
+	}{
+		{version: "blueprint/v1"},
+		{version: "package/v1", warn: true},
+		{version: "astro/v1", warn: true},
+	} {
+		t.Run(tt.version, func(t *testing.T) {
+			s, err := ParseSpecBytes([]byte("spec: " + tt.version + "\nname: weekly-digest\nagent:\n  image: test:latest\n"))
+			if err != nil {
+				t.Fatalf("spec: %s must still parse until a future release rejects it, got %v", tt.version, err)
+			}
+			w := DeprecationWarnings(s)
+			if !tt.warn {
+				if len(w) != 0 {
+					t.Errorf("spec: %s is supported, want no warnings, got %v", tt.version, w)
+				}
+				return
+			}
+			want := "spec: " + tt.version + " is not a supported version and will stop working in a future release of ast; change it to spec: blueprint/v1"
+			if len(w) != 1 || w[0] != want {
+				t.Errorf("want the one warning %q, got %v", want, w)
+			}
+		})
+	}
+}
+
 func TestDistributedStillParsesAndWarnsAsDeprecated(t *testing.T) {
 	s, err := Parse([]byte("spec: blueprint/v1\nname: multi\nagent:\n  image: agent:latest\n  distributed: true\n"))
 	if err != nil {
