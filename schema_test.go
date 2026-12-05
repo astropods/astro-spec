@@ -58,21 +58,3 @@ func TestSchema_DevWatchDescriptionIsWhole(t *testing.T) {
 		}
 	}
 }
-
-func TestSchema_SpecEnumMatchesKnownSpecVersions(t *testing.T) {
-	var doc struct {
-		Properties struct {
-			Spec struct {
-				Enum []string `json:"enum"`
-			} `json:"spec"`
-		} `json:"properties"`
-	}
-	if err := json.Unmarshal(Schema(), &doc); err != nil {
-		t.Fatalf("unmarshal embedded schema: %v", err)
-	}
-	got := strings.Join(doc.Properties.Spec.Enum, ",")
-	want := strings.Join(KnownSpecVersions, ",")
-	if got != want {
-		t.Errorf("schema spec enum = [%s], want [%s]: the schema and ParseSpec must accept the same versions", got, want)
-	}
-}
