@@ -1303,6 +1303,31 @@ func TestParseSpecBytes_IngestionRequiresContainerImageOrBuild(t *testing.T) {
 	}
 }
 
+func TestParseSpecBytes_IngestionCompanionFlag(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+		want bool
+	}{
+		{name: "set true", line: "\n    companion: true", want: true},
+		{name: "set false", line: "\n    companion: false", want: false},
+		{name: "absent", line: "", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			yaml := "spec: blueprint/v1\nname: test-agent\nagent:\n  image: test:latest\ningestion:\n  reindex:" +
+				tt.line + "\n    container:\n      image: worker:latest\n    trigger:\n      type: manual\n"
+			s, err := ParseSpecBytes([]byte(yaml))
+			if err != nil {
+				t.Fatalf("ParseSpecBytes = %v, want nil", err)
+			}
+			if got := s.Ingestion["reindex"].Companion; got != tt.want {
+				t.Errorf("Ingestion[reindex].Companion = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestParseSpecBytes_RejectsInvalidInputNameInEverySection(t *testing.T) {
 	sections := map[string]string{
 		"inputs": `
