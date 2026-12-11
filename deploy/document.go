@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -66,10 +67,14 @@ type Public struct {
 	Custom *bool
 }
 
-// Variable holds a literal Value or a Ref to an environment or account variable.
+// Variable holds a literal Value, a Ref to an environment or account variable,
+// or a File that ResolveFiles reads into Value.
 type Variable struct {
 	Value string
 	Ref   string
+	// File is a cleaned, slash-separated path relative to the folder that holds
+	// the deploy file.
+	File string
 }
 
 type Resources struct {
@@ -164,18 +169,51 @@ func (v *Variable) UnmarshalYAML(node *yaml.Node) error {
 		*v = Variable{Value: node.Value}
 		return nil
 	case yaml.MappingNode:
-		if len(node.Content) != 2 || node.Content[0].Value != "ref" || node.Content[1].Kind != yaml.ScalarNode {
-			return fmt.Errorf("line %d: a variable is a value or { ref: NAME }", node.Line)
+		if len(node.Content) != 2 || node.Content[1].Kind != yaml.ScalarNode {
+			return fmt.Errorf("line %d: %s", node.Line, variableForms)
 		}
-		ref := strings.TrimSpace(node.Content[1].Value)
-		if ref == "" {
-			return fmt.Errorf("line %d: ref must name a variable", node.Line)
+		value := strings.TrimSpace(node.Content[1].Value)
+		switch node.Content[0].Value {
+		case "ref":
+			if value == "" {
+				return fmt.Errorf("line %d: ref must name a variable", node.Line)
+			}
+			*v = Variable{Ref: value}
+		case "file":
+			file, err := cleanFilePath(value)
+			if err != nil {
+				return fmt.Errorf("line %d: %w", node.Line, err)
+			}
+			*v = Variable{File: file}
+		default:
+			return fmt.Errorf("line %d: %s", node.Line, variableForms)
 		}
-		*v = Variable{Ref: ref}
 		return nil
 	default:
-		return fmt.Errorf("line %d: a variable is a value or { ref: NAME }", node.Line)
+		return fmt.Errorf("line %d: %s", node.Line, variableForms)
 	}
+}
+
+const variableForms = "a variable is a value, { ref: NAME }, or { file: PATH }"
+
+// cleanFilePath accepts only a slash-separated path inside the deploy file's folder.
+func cleanFilePath(raw string) (string, error) {
+	switch {
+	case raw == "":
+		return "", errors.New("file must name a path")
+	case strings.Contains(raw, `\`):
+		return "", fmt.Errorf("file %q: separate folders with /", raw)
+	case path.IsAbs(raw):
+		return "", fmt.Errorf("file %q must be relative to the folder that holds %s", raw, FileName)
+	}
+	cleaned := path.Clean(raw)
+	if cleaned == "." {
+		return "", fmt.Errorf("file %q names a folder, not a file", raw)
+	}
+	if cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+		return "", fmt.Errorf("file %q is outside the folder that holds %s", raw, FileName)
+	}
+	return cleaned, nil
 }
 
 // Parse validates an astropods.deploy.yml document offline. It does not check
@@ -250,7 +288,7 @@ func normalizeEnvironment(r rawEnvironment) (Environment, error) {
 		if name == "" {
 			return Environment{}, errors.New("variables: a variable needs a name")
 		}
-		if v.Ref == "" && v.Value == "" {
+		if v.Ref == "" && v.Value == "" && v.File == "" {
 			return Environment{}, fmt.Errorf("variables: %s has no value", name)
 		}
 	}

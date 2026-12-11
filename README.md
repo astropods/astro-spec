@@ -161,6 +161,23 @@ for _, name := range doc.Names() {
 `Parse` checks structure offline. It doesn't check that clusters, variables,
 models, or knowledge stores exist.
 
+A variable is a literal, `{ ref: NAME }`, or `{ file: PATH }`. `Parse` accepts a
+`file` path only if it is relative to the deploy file's folder and stays
+inside it. `ResolveFiles` reads each file through the caller's reader before
+`TemplateRequest`. The CLI reads from disk, and astro-server reads from the
+repo at the build's commit:
+
+```go
+env, err := doc.Environments[name].ResolveFiles(func(path string) ([]byte, error) {
+	return readUpTo(path, deployspec.MaxVariableFileBytes+1) // return ErrFileNotFound if absent
+})
+req := env.TemplateRequest()
+```
+
+`ResolveFiles` refuses a file that is missing, empty, larger than 256 KB, or not
+text, with a `*FileError` that names the variable and the path. It drops a
+leading byte-order mark.
+
 A `resources` entry names its `sizing`, unless it sets only `storage`. A
 `fixed` entry sets `cpu`,
 `memory`, or both. An `auto` entry may set `min` and `max` bounds, each with
