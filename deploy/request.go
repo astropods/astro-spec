@@ -79,7 +79,8 @@ type ComponentCompute struct {
 
 // TemplateRequest maps the environment onto a deployment-template request.
 // A field the environment leaves out stays empty, so the server keeps the
-// stored value on a redeploy and the default on a create.
+// stored value on a redeploy and the default on a create. A { file } variable
+// sends nothing until ResolveFiles has read it.
 func (e Environment) TemplateRequest() TemplateRequest {
 	req := TemplateRequest{
 		ClusterID: e.Cluster,
@@ -102,7 +103,10 @@ func (e Environment) TemplateRequest() TemplateRequest {
 	if len(e.Variables) > 0 {
 		req.Variables = make(map[string]VariableInput, len(e.Variables))
 		for name, v := range e.Variables {
-			req.Variables[name] = VariableInput(v)
+			if v.File != "" && v.Value == "" {
+				continue
+			}
+			req.Variables[name] = VariableInput{Value: v.Value, Ref: v.Ref}
 		}
 	}
 	if len(e.Ingestion) > 0 {
