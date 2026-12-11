@@ -103,6 +103,9 @@ func (e Environment) TemplateRequest() TemplateRequest {
 	if len(e.Variables) > 0 {
 		req.Variables = make(map[string]VariableInput, len(e.Variables))
 		for name, v := range e.Variables {
+			if v.File != "" && v.Value == "" {
+				continue
+			}
 			req.Variables[name] = VariableInput{Value: v.Value, Ref: v.Ref}
 		}
 	}

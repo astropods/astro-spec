@@ -35,8 +35,12 @@ func (e *FileError) Error() string {
 func (e *FileError) Unwrap() error { return e.Err }
 
 // ResolveFiles returns the environment with each { file } variable's Value set
-// to the file's contents. read takes a Variable.File path and may stop reading
-// past MaxVariableFileBytes. File stays set on the variables it reads.
+// to the file's contents. File stays set on the variables it reads.
+//
+// read takes a Variable.File path. It must keep the read inside the folder
+// that holds the deploy file, links included. It may stop after
+// MaxVariableFileBytes+1 bytes, but must return that many for a larger file,
+// so ResolveFiles can refuse it.
 func (e Environment) ResolveFiles(read func(path string) ([]byte, error)) (Environment, error) {
 	var vars map[string]Variable
 	for _, name := range slices.Sorted(maps.Keys(e.Variables)) {

@@ -198,12 +198,13 @@ const variableForms = "a variable is a value, { ref: NAME }, or { file: PATH }"
 
 // cleanFilePath accepts only a slash-separated path inside the deploy file's folder.
 func cleanFilePath(raw string) (string, error) {
+	first, _, _ := strings.Cut(raw, "/")
 	switch {
 	case raw == "":
 		return "", errors.New("file must name a path")
 	case strings.Contains(raw, `\`):
 		return "", fmt.Errorf("file %q: separate folders with /", raw)
-	case path.IsAbs(raw):
+	case path.IsAbs(raw), strings.Contains(first, ":"):
 		return "", fmt.Errorf("file %q must be relative to the folder that holds %s", raw, FileName)
 	}
 	cleaned := path.Clean(raw)

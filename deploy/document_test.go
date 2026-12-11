@@ -80,6 +80,7 @@ func TestParseRejectsInvalidDocuments(t *testing.T) {
 		{"ref and file together", "spec: deploy/v1\nenvironments: {a: {variables: {X: {ref: Y, file: y.pem}}}}\n", "{ file: PATH }"},
 		{"empty file", "spec: deploy/v1\nenvironments: {a: {variables: {X: {file: \"\"}}}}\n", "file must name a path"},
 		{"absolute file", "spec: deploy/v1\nenvironments: {a: {variables: {X: {file: /etc/ssl/cert.pem}}}}\n", `file "/etc/ssl/cert.pem" must be relative`},
+		{"file with a drive letter", "spec: deploy/v1\nenvironments: {a: {variables: {X: {file: 'C:/certs/tls.crt'}}}}\n", `file "C:/certs/tls.crt" must be relative`},
 		{"file outside the folder", "spec: deploy/v1\nenvironments: {a: {variables: {X: {file: ../cert.pem}}}}\n", `file "../cert.pem" is outside the folder`},
 		{"file that climbs out after a folder", "spec: deploy/v1\nenvironments: {a: {variables: {X: {file: certs/../../cert.pem}}}}\n", "is outside the folder"},
 		{"file with backslashes", "spec: deploy/v1\nenvironments: {a: {variables: {X: {file: 'certs\\tls.crt'}}}}\n", "separate folders with /"},

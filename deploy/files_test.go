@@ -103,6 +103,17 @@ func TestResolveFilesRefusesUnusableFiles(t *testing.T) {
 	}
 }
 
+func TestTemplateRequestLeavesOutAFileNotYetRead(t *testing.T) {
+	env := parseEnvironment(t, "{ TLS_CERT: { file: certs/tls.crt }, LOG_LEVEL: info }")
+	vars := env.TemplateRequest().Variables
+	if _, ok := vars["TLS_CERT"]; ok {
+		t.Errorf("TemplateRequest() sent TLS_CERT before ResolveFiles read it: %+v", vars)
+	}
+	if vars["LOG_LEVEL"].Value != "info" {
+		t.Errorf("TemplateRequest() dropped LOG_LEVEL: %+v", vars)
+	}
+}
+
 func TestResolveFilesReadsNothingWithoutAFileVariable(t *testing.T) {
 	env := parseEnvironment(t, "{ LOG_LEVEL: info }")
 	resolved, err := env.ResolveFiles(func(string) ([]byte, error) {
