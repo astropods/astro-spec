@@ -502,6 +502,9 @@ func SecretDefaultViolations(s *AstroSpec) []string {
 // Callers (CLI validate/create) surface these without failing the parse.
 func DeprecationWarnings(s *AstroSpec) []string {
 	var warnings []string
+	if s.Spec != "" && !IsKnownSpecVersion(s.Spec) {
+		warnings = append(warnings, fmt.Sprintf("spec: %s is not a supported version and will stop working in a future release of ast; change it to spec: %s", s.Spec, KnownSpecVersions[0]))
+	}
 	if s.Agent.AIGateway {
 		warnings = append(warnings, "agent.astro_ai_gateway is deprecated; declare a model with `provider: gateway` (and list selectable models) instead")
 	}

@@ -480,7 +480,7 @@
         ]
       },
       "type": "object",
-      "description": "Integration sidecar containers"
+      "description": "Integrations the agent calls through a provider"
     },
     "providers": {
       "additionalProperties": {
