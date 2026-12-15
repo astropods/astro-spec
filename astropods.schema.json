@@ -794,6 +794,10 @@
             },
             "type": "array",
             "description": "User-supplied inputs injected into the ingestion container"
+          },
+          "companion": {
+            "type": "boolean",
+            "description": "Marks the ingestion as a companion: the platform gives its container a token to post run reports"
           }
         },
         "additionalProperties": false,

@@ -58,3 +58,20 @@ func TestSchema_DevWatchDescriptionIsWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestSchema_IngestionDeclaresCompanionAsBoolean(t *testing.T) {
+	var doc map[string]any
+	if err := json.Unmarshal(astroSchema, &doc); err != nil {
+		t.Fatalf("unmarshal embedded schema: %v", err)
+	}
+
+	ingestion := doc["properties"].(map[string]any)["ingestion"].(map[string]any)
+	entry := ingestion["additionalProperties"].(map[string]any)
+	companion, ok := entry["properties"].(map[string]any)["companion"].(map[string]any)
+	if !ok {
+		t.Fatal("ingestion.<name>.companion missing from the schema; additionalProperties:false would reject it")
+	}
+	if companion["type"] != "boolean" {
+		t.Errorf("ingestion.<name>.companion type = %v, want boolean", companion["type"])
+	}
+}

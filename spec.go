@@ -640,6 +640,7 @@ type Ingestion struct {
 	Container ContainerConfig  `json:"container" yaml:"container"`
 	Trigger   IngestionTrigger `json:"trigger" yaml:"trigger"`
 	Inputs    []Input          `json:"inputs,omitempty" yaml:"inputs,omitempty" jsonschema:"description=User-supplied inputs injected into the ingestion container"`
+	Companion bool             `json:"companion,omitempty" yaml:"companion,omitempty" jsonschema:"description=Marks the ingestion as a companion: the platform gives its container a token to post run reports"`
 }
 
 type IngestionTrigger struct {
