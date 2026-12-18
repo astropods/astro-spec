@@ -68,13 +68,15 @@ type Public struct {
 }
 
 // Variable holds a literal Value, a Ref to an environment or account variable,
-// or a File that ResolveFiles reads into Value.
+// a File that ResolveFiles reads into Value, or Clear.
 type Variable struct {
 	Value string
 	Ref   string
 	// File is a cleaned, slash-separated path relative to the folder that holds
 	// the deploy file.
 	File string
+	// Clear drops the deployment's stored value, so the blueprint's default applies.
+	Clear bool
 }
 
 type Resources struct {
@@ -185,6 +187,12 @@ func (v *Variable) UnmarshalYAML(node *yaml.Node) error {
 				return fmt.Errorf("line %d: %w", node.Line, err)
 			}
 			*v = Variable{File: file}
+		case "clear":
+			var clear bool
+			if err := node.Content[1].Decode(&clear); err != nil || !clear {
+				return fmt.Errorf("line %d: clear takes true; leave the variable out to keep its value", node.Line)
+			}
+			*v = Variable{Clear: true}
 		default:
 			return fmt.Errorf("line %d: %s", node.Line, variableForms)
 		}
@@ -194,7 +202,7 @@ func (v *Variable) UnmarshalYAML(node *yaml.Node) error {
 	}
 }
 
-const variableForms = "a variable is a value, { ref: NAME }, or { file: PATH }"
+const variableForms = "a variable is a value, { ref: NAME }, { file: PATH }, or { clear: true }"
 
 // cleanFilePath accepts only a slash-separated path inside the deploy file's folder.
 func cleanFilePath(raw string) (string, error) {
@@ -289,7 +297,7 @@ func normalizeEnvironment(r rawEnvironment) (Environment, error) {
 		if name == "" {
 			return Environment{}, errors.New("variables: a variable needs a name")
 		}
-		if v.Ref == "" && v.Value == "" && v.File == "" {
+		if v.Ref == "" && v.Value == "" && v.File == "" && !v.Clear {
 			return Environment{}, fmt.Errorf("variables: %s has no value", name)
 		}
 	}

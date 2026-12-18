@@ -39,6 +39,7 @@ type IngestionInput struct {
 type VariableInput struct {
 	Value string `json:"value,omitempty"`
 	Ref   string `json:"ref,omitempty"`
+	Clear bool   `json:"clear,omitempty"`
 }
 
 type Bindings struct {
@@ -106,7 +107,7 @@ func (e Environment) TemplateRequest() TemplateRequest {
 			if v.File != "" && v.Value == "" {
 				continue
 			}
-			req.Variables[name] = VariableInput{Value: v.Value, Ref: v.Ref}
+			req.Variables[name] = VariableInput{Value: v.Value, Ref: v.Ref, Clear: v.Clear}
 		}
 	}
 	if len(e.Ingestion) > 0 {

@@ -161,7 +161,9 @@ for _, name := range doc.Names() {
 `Parse` checks structure offline. It doesn't check that clusters, variables,
 models, or knowledge stores exist.
 
-A variable is a literal, `{ ref: NAME }`, or `{ file: PATH }`. `Parse` accepts a
+A variable is a literal, `{ ref: NAME }`, `{ file: PATH }`, or `{ clear: true }`.
+A variable the file leaves out keeps the deployment's stored value. `{ clear: true }`
+drops that value, so the blueprint's default applies. `Parse` accepts a
 `file` path only if it is relative to the deploy file's folder and stays
 inside it. `ResolveFiles` reads each file through the caller's reader before
 `TemplateRequest`. The CLI reads from disk, and astro-server reads from the

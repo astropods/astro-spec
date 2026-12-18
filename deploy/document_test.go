@@ -86,6 +86,10 @@ func TestParseRejectsInvalidDocuments(t *testing.T) {
 		{"file with backslashes", "spec: deploy/v1\nenvironments: {a: {variables: {X: {file: 'certs\\tls.crt'}}}}\n", "separate folders with /"},
 		{"file naming the folder", "spec: deploy/v1\nenvironments: {a: {variables: {X: {file: ./}}}}\n", "names a folder"},
 		{"empty variable", "spec: deploy/v1\nenvironments: {a: {variables: {X: \"\"}}}\n", "X has no value"},
+		{"clear set to false", "spec: deploy/v1\nenvironments: {a: {variables: {X: {clear: false}}}}\n", "clear takes true"},
+		{"clear given a string", "spec: deploy/v1\nenvironments: {a: {variables: {X: {clear: \"true\"}}}}\n", "clear takes true"},
+		{"clear with no value", "spec: deploy/v1\nenvironments: {a: {variables: {X: {clear: }}}}\n", "clear takes true"},
+		{"clear and ref together", "spec: deploy/v1\nenvironments: {a: {variables: {X: {clear: true, ref: Y}}}}\n", "{ clear: true }"},
 		{"missing sizing", "spec: deploy/v1\nenvironments: {a: {resources: {agent: {cpu: \"1\"}}}}\n", "agent: sizing is required"},
 		{"unknown sizing", "spec: deploy/v1\nenvironments: {a: {resources: {agent: {sizing: burst}}}}\n", `sizing must be fixed or auto, got "burst"`},
 		{"fixed without size", "spec: deploy/v1\nenvironments: {a: {resources: {agent: {sizing: fixed}}}}\n", "agent: sizing fixed needs cpu or memory"},
@@ -167,5 +171,16 @@ func TestParseStillSendsSchedulesForAnEnvironmentWithoutIngestion(t *testing.T) 
 	}
 	if want := `{"schedules":{"nightly":"0 3 * * *"}}`; string(got) != want {
 		t.Errorf("TemplateRequest() = %s, want %s so files written before ingestion keep deploying", got, want)
+	}
+}
+
+func TestParseSendsClearForAClearedVariable(t *testing.T) {
+	env := parseEnvironment(t, "{ ONCALL_TEAM: { clear: true }, LOG_LEVEL: info }")
+	got, err := json.Marshal(env.TemplateRequest().Variables)
+	if err != nil {
+		t.Fatalf("Marshal() error = %v", err)
+	}
+	if want := `{"LOG_LEVEL":{"value":"info"},"ONCALL_TEAM":{"clear":true}}`; string(got) != want {
+		t.Errorf("TemplateRequest().Variables = %s\nwant %s\n(the server drops a stored value only when the request names the variable with clear)", got, want)
 	}
 }
